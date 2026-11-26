@@ -38,6 +38,11 @@ android {
     }
 
     buildTypes {
+        // גרסת debug מקבלת מזהה נפרד, כדי שאפשר יהיה להתקין אותה לצד גרסת ה-release בלי התנגשות.
+        debug {
+            applicationIdSuffix = ".debug"
+            resValue("string", "app_name", "Micro-Biz (בדיקה)")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
