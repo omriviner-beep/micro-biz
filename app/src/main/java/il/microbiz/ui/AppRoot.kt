@@ -2,6 +2,8 @@ package il.microbiz.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.NavigationBar
@@ -87,7 +89,7 @@ private fun Main(repo: Repository, summary: Summary) {
             }
         },
     ) { pad ->
-        NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad)) {
+        NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad).consumeWindowInsets(pad).imePadding()) {
             composable("home") { HomeScreen(summary, nav) }
             composable("docs") { DocumentsScreen(summary, nav) }
             composable("expenses") { ExpensesScreen(repo, summary) }

@@ -70,7 +70,14 @@ fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController) {
             Note("גיבוי מלא כקובץ ZIP. שמור/י אותו ב-Google Drive או שלח/י לעצמך. גיבוי אוטומטי מתוכנן לשלב הבא.")
             Button(onClick = { scope.launch { shareFile(context, repo.exportZip(), "application/zip", subject = "גיבוי Micro-Biz") } }) { Text("גבה עכשיו") }
         }
-        Note("Micro-Biz 0.1 · שימוש אישי · המסמכים נשמרים במכשיר בלבד")
+        Section("פרטיות") {
+            PRIVACY_POINTS.forEach { Note("• $it") }
+        }
+        Section("אודות") {
+            Note("Micro-Biz ${il.microbiz.BuildConfig.VERSION_NAME}")
+            Note("האפליקציה אינה קשורה לרשות המסים, למע״מ או לביטוח לאומי, ואינה מגישה דיווחים בשמך. החישובים הם הערכה ואינם מחליפים ייעוץ של רואה חשבון או יועץ מס.")
+            Note("האפליקציה אינה רשומה ברשות המסים כתוכנה לניהול חשבונות, ומיועדת לשימוש אישי.")
+        }
     }
 }
 
@@ -183,3 +190,11 @@ fun ClientsScreen(repo: Repository, s: Summary, clients: List<ClientEntity>, nav
         }
     }
 }
+
+/** מדיניות הפרטיות בתוך האפליקציה. הנוסח המלא נמצא ב-docs/privacy-policy.md. */
+val PRIVACY_POINTS = listOf(
+    "כל הנתונים (פרטי העסק, לקוחות, מסמכים, הוצאות) נשמרים רק במכשיר שלך.",
+    "לאפליקציה אין הרשאת אינטרנט. היא לא שולחת נתונים לשום שרת, ואין בה פרסומות, אנליטיקה או מעקב.",
+    "מידע יוצא מהמכשיר רק כשאת/ה בוחר/ת לשתף מסמך או גיבוי, ורק לאפליקציה שבחרת (למשל וואטסאפ או מייל).",
+    "מחיקת האפליקציה או ניקוי הנתונים שלה מוחקים את כל המידע. כדאי לשמור גיבוי לפני כן, כי החוק מחייב לשמור מסמכים 7 שנים.",
+)

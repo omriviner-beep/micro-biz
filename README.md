@@ -25,6 +25,15 @@
 ```
 צילומי המסכים מהבדיקות נשמרים ב-`app/build/screenshots`.
 
+## גרסת release חתומה
+```bash
+./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
+```
+החתימה נטענת מ-`keystore.properties` בתיקיית הפרויקט (או ממשתני הסביבה `MICROBIZ_KEYSTORE`, `MICROBIZ_KEYSTORE_PASSWORD`, `MICROBIZ_KEY_ALIAS`, `MICROBIZ_KEY_PASSWORD`). הקובץ והמפתח לא נשמרים ב-repository.
+**חשוב:** עדכון של האפליקציה בטלפון אפשרי רק עם אותו מפתח. אם המפתח אובד, צריך להסיר את האפליקציה, וכל הנתונים שבה נמחקים.
+
+גרסת ה-release מותאמת לסריקת Google Play Protect: targetSdk 36, חתימת v2 במפתח RSA 4096, לא debuggable, בלי הרשאות (גם לא אינטרנט), וספריות native מיושרות ל-16KB.
+
 ## חשוב לדעת
 - מדרגות מס הכנסה ב-`YearParams` הן לדוגמה (ערכי 2025) ומסומנות כלא מאומתות.
 - שיעורי ביטוח לאומי לעצמאי שאינו עונה להגדרה לקוחים ממקור לא רשמי.

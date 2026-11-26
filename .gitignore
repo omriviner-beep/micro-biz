@@ -7,3 +7,7 @@ local.properties
 captures/
 .kotlin/
 dist/
+keystore.properties
+*.jks
+*.keystore
+signing/

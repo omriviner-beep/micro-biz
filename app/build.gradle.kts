@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,19 +9,40 @@ plugins {
 
 android {
     namespace = "il.microbiz"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "il.microbiz"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
+    }
+
+    // מפתח ההעלאה ל-Google Play לא נשמר ב-repository. הוא נטען מ-keystore.properties (מקומי)
+    // או ממשתני סביבה (ב-GitHub Actions). בלעדיו נבנה AAB לא חתום.
+    val keyProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun key(name: String, env: String): String? = keyProps.getProperty(name) ?: System.getenv(env)
+    val storePath = key("storeFile", "MICROBIZ_KEYSTORE")
+
+    signingConfigs {
+        if (storePath != null) create("upload") {
+            storeFile = file(storePath)
+            storePassword = key("storePassword", "MICROBIZ_KEYSTORE_PASSWORD")
+            keyAlias = key("keyAlias", "MICROBIZ_KEY_ALIAS")
+            keyPassword = key("keyPassword", "MICROBIZ_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
         }
     }
     compileOptions {
@@ -31,6 +54,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
