@@ -1,0 +1,106 @@
+package il.microbiz.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import il.microbiz.data.Repository
+import il.microbiz.ui.screens.BusinessScreen
+import il.microbiz.ui.screens.ClientsScreen
+import il.microbiz.ui.screens.DocumentScreen
+import il.microbiz.ui.screens.DocumentsScreen
+import il.microbiz.ui.screens.ExpensesScreen
+import il.microbiz.ui.screens.HomeScreen
+import il.microbiz.ui.screens.MoreScreen
+import il.microbiz.ui.screens.NewDocumentScreen
+import il.microbiz.ui.screens.OnboardingScreen
+import il.microbiz.ui.screens.ReportsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+
+private data class Tab(val route: String, val label: String, val glyph: String)
+private val tabs = listOf(
+    Tab("home", "בית", "⌂"), Tab("docs", "מסמכים", "₪"), Tab("expenses", "הוצאות", "−"),
+    Tab("reports", "דוחות", "▤"), Tab("more", "עוד", "⋯"),
+)
+
+/** null = עדיין טוען. Missing = לא בוצעה הקמה. */
+private sealed interface Boot {
+    data object Loading : Boot
+    data object Missing : Boot
+    data class Ready(val summary: Summary) : Boot
+}
+
+@Composable
+fun AppRoot(repo: Repository) = MicroBizTheme {
+    val boot by produceState<Boot>(Boot.Loading, repo) {
+        // החישובים רצים ברקע, והעדכון למסך תמיד על ה-thread הראשי.
+        withContext(Dispatchers.Main.immediate) {
+            combine(repo.business, repo.documents, repo.expenses, repo.filings) { b, d, e, f ->
+                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f))
+            }.flowOn(Dispatchers.Default).collect { value = it }
+        }
+    }
+    when (val s = boot) {
+        Boot.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Boot.Missing -> OnboardingScreen(repo)
+        is Boot.Ready -> Main(repo, s.summary)
+    }
+}
+
+@Composable
+private fun Main(repo: Repository, summary: Summary) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val clients by repo.clients.collectAsState(initial = emptyList())
+    Scaffold(
+        bottomBar = {
+            if (tabs.any { it.route == route }) NavigationBar {
+                tabs.forEach { t ->
+                    NavigationBarItem(
+                        selected = route == t.route,
+                        onClick = { nav.navigate(t.route) { popUpTo("home"); launchSingleTop = true } },
+                        icon = { Text(t.glyph) },
+                        label = { Text(t.label) },
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad)) {
+            composable("home") { HomeScreen(summary, nav) }
+            composable("docs") { DocumentsScreen(summary, nav) }
+            composable("expenses") { ExpensesScreen(repo, summary) }
+            composable("reports") { ReportsScreen(repo, summary) }
+            composable("more") { MoreScreen(repo, summary, nav) }
+            composable("doc/new") { NewDocumentScreen(repo, summary, clients, nav) }
+            composable("doc/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                DocumentScreen(repo, summary, it.arguments!!.getLong("id"), nav)
+            }
+            composable("clients") { ClientsScreen(repo, summary, clients, nav) }
+            composable("business") { BusinessScreen(repo, summary.business, nav) }
+        }
+    }
+}
+
+fun NavHostController.openDoc(id: Long) = navigate("doc/$id")
