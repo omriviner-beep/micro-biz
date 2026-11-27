@@ -25,7 +25,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import il.microbiz.data.AppException
+import il.microbiz.data.ExpenseEntity
+import il.microbiz.data.Images
+import androidx.compose.material3.AlertDialog
+import il.microbiz.ui.Warn
+import il.microbiz.ui.shareFile
+import java.io.File
 import il.microbiz.data.ExpenseCategory
 import il.microbiz.data.Repository
 import il.microbiz.domain.Money
@@ -48,6 +59,17 @@ fun ExpensesScreen(repo: Repository, s: Summary) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf<ExpenseCategory?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var toDelete by remember { mutableStateOf<ExpenseEntity?>(null) }
+    toDelete?.let { e ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("מחיקת הוצאה") },
+            text = { Text("למחוק את ההוצאה של ${e.supplier} בסך ${Money.format(e.gross)}${if (e.imagePath != null) " ואת התמונה שלה" else ""}? חשבוניות ספקים צריך לשמור 7 שנים, ולכן כדאי למחוק רק הוצאה שהוזנה בטעות.") },
+            confirmButton = { TextButton(onClick = { scope.launch { repo.deleteExpense(e.id) }; toDelete = null }) { Text("מחיקה", color = Warn) } },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("ביטול") } },
+        )
+    }
     val list = s.expenses.filter { filter == null || it.category == filter }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -85,7 +107,8 @@ fun ExpensesScreen(repo: Repository, s: Summary) {
                     Text(Money.format(e.gross), fontWeight = FontWeight.Bold)
                     if (e.vat > 0) Note("מע״מ ${Money.format(e.vat)}")
                 }
-                TextButton(onClick = { scope.launch { repo.deleteExpense(e.id) } }) { Text("מחק") }
+                repo.imageFile(e)?.let { img -> TextButton(onClick = { shareFile(context, img, "image/jpeg", view = true) }) { Text("תמונה") } }
+                TextButton(onClick = { toDelete = e }) { Text("מחק") }
             }
             HorizontalDivider()
         }
@@ -102,11 +125,36 @@ private fun AddExpense(repo: Repository, s: Summary, onDone: () -> Unit) {
     var category by rememberSaveable { mutableStateOf(ExpenseCategory.MATERIALS) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var imagePath by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val pending = remember { File(repo.expensesDir, "pending.jpg") }
+    // צילום דרך אפליקציית המצלמה של המכשיר, ולכן לא נדרשת הרשאת מצלמה.
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) scope.launch {
+            try { imagePath = Images.store(pending, repo.expensesDir) } catch (e: Exception) { error = e.message } finally { pending.delete() }
+        }
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            try { imagePath = Images.storeFromUri(context, uri, repo.expensesDir) } catch (e: Exception) { error = e.message }
+        }
+    }
     val grossValue = Money.parse(gross)
     // ברירת המחדל: חילוץ 18% מהסכום הכולל. אפשר לתקן ידנית (למשל ספק פטור, בלי מע״מ).
     val autoVat = if (s.profile.isLicensed && grossValue != null) Vat.fromGross(grossValue, s.params.vatRate) else 0L
     Section("הוצאה חדשה") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { camera.launch(FileProvider.getUriForFile(context, context.packageName + ".files", pending)) }) { Text("צילום חשבונית") }
+            OutlinedButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("מהגלריה") }
+        }
+        imagePath?.let { path ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Note("✓ צורפה תמונה", Good)
+                TextButton(onClick = { shareFile(context, File(path), "image/jpeg", view = true) }) { Text("הצגה") }
+                TextButton(onClick = { File(path).delete(); imagePath = null }) { Text("הסרה") }
+            }
+        }
         Field("ספק", supplier, { supplier = it })
         Field("מס׳ חשבונית ספק", docNo, { docNo = it })
         Field("סכום כולל", gross, { gross = it }, number = true)
@@ -123,12 +171,12 @@ private fun AddExpense(repo: Repository, s: Summary, onDone: () -> Unit) {
                 scope.launch {
                     try {
                         val v = if (!s.profile.isLicensed) 0L else if (vatTouched) Money.parse(vatText) ?: 0L else autoVat
-                        repo.addExpense(date, supplier, docNo, grossValue, v, category)
+                        repo.addExpense(date, supplier, docNo, grossValue, v, category, imagePath = imagePath)
                         onDone()
                     } catch (e: AppException) { error = e.message }
                 }
             }) { Text("שמירה") }
-            OutlinedButton(onClick = onDone) { Text("ביטול") }
+            OutlinedButton(onClick = { imagePath?.let { File(it).delete() }; onDone() }) { Text("ביטול") }
         }
     }
 }

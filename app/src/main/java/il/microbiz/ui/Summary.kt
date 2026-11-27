@@ -1,6 +1,10 @@
 package il.microbiz.ui
 
+import il.microbiz.BackupStatus
 import il.microbiz.data.BusinessEntity
+import il.microbiz.data.DocStatus
+import il.microbiz.domain.DocType
+import il.microbiz.domain.Payments
 import il.microbiz.data.DocumentEntity
 import il.microbiz.data.ExpenseEntity
 import il.microbiz.data.FilingEntity
@@ -24,6 +28,7 @@ class Summary(
     val expenses: List<ExpenseEntity>,
     val filings: List<FilingEntity>,
     val today: LocalDate = LocalDate.now(),
+    val backup: BackupStatus = BackupStatus(null, null, null, false),
 ) {
     val profile = business.profile
     val year = today.year
@@ -69,6 +74,18 @@ class Summary(
     val pendingAllocations = docs.filter { it.allocationPending }
     val creditedIds: Set<Long> = docs.mapNotNull { it.creditForId }.toSet()
 
+    /** יתרה לתשלום בחשבונית מס (0 לכל מסמך אחר). */
+    fun remainingFor(d: DocumentEntity): Long =
+        if (d.type != DocType.TAX_INVOICE || d.status != DocStatus.ISSUED) 0
+        else Payments.remaining(
+            d.total,
+            docs.filter { it.creditForId == d.id }.sumOf { it.total },
+            docs.filter { it.paysForId == d.id && it.status == DocStatus.ISSUED }.sumOf { it.total },
+        )
+
+    val openInvoices: List<Pair<DocumentEntity, Long>> =
+        docs.filter { it.type == DocType.TAX_INVOICE }.map { it to remainingFor(it) }.filter { it.second > 0 }
+
     val tasks: List<Task> = buildList {
         val prev = VatPeriod.forDate(today).previous()
         if (profile.isLicensed && !isFiled(prev.key)) {
@@ -88,7 +105,17 @@ class Summary(
         if (profile.needsTaxCoordination && business.taxCoordinationYear != year) {
             add(Task("תיאום מס $year", "בלי תיאום מס יידרש דוח שנתי מלא במקום הדיווח המקוצר", today.monthValue == 1 || today.monthValue >= 11))
         }
+        when {
+            backup.lastError != null -> add(Task("הגיבוי האוטומטי נכשל", "${backup.lastError}. אפשר לבחור קובץ גיבוי מחדש ב\"עוד\"", true))
+            backup.target == null && docs.isNotEmpty() ->
+                add(Task("לא הוגדר גיבוי אוטומטי", "הנתונים נשמרים רק בטלפון. מומלץ לבחור קובץ גיבוי ב-Google Drive (עוד › גיבוי)", true))
+            backup.dirty && backup.lastAt != null && System.currentTimeMillis() - backup.lastAt > 3 * 86_400_000L ->
+                add(Task("לא בוצע גיבוי ${(System.currentTimeMillis() - backup.lastAt) / 86_400_000L} ימים", "פתח/י את \"עוד › גיבוי\" ולחץ/י \"גבה עכשיו\"", true))
+        }
         pendingAllocations.forEach { add(Task("מספר הקצאה ל-${it.displayNumber}", it.clientName, true)) }
+        openInvoices.filter { ChronoUnit.DAYS.between(it.first.date, today) > 30 }.forEach { (inv, left) ->
+            add(Task("חשבונית ${inv.displayNumber} לא שולמה", "${inv.clientName} · יתרה ${Money.format(left, false)} · ${ChronoUnit.DAYS.between(inv.date, today)} ימים", false))
+        }
         if (capShare >= 0.8 || forecastShare >= 1.0) {
             val what = if (profile.isLicensed) "תצא/י מהמסלול הזעיר" else "תצטרך/י לעבור לעוסק מורשה"
             add(Task("המחזור מתקרב לתקרה", "${(capShare * 100).toInt()}% מהתקרה. מעבר לתקרה $what", true))

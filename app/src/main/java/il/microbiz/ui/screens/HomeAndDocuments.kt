@@ -91,7 +91,7 @@ fun HomeScreen(s: Summary, nav: NavHostController) {
 }
 
 @Composable
-fun DocRow(d: DocumentEntity, credited: Boolean = false, onClick: () -> Unit) {
+fun DocRow(d: DocumentEntity, credited: Boolean = false, unpaid: Long = 0, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("${d.displayNumber} · ${d.clientName}", fontWeight = FontWeight.SemiBold)
@@ -101,6 +101,7 @@ fun DocRow(d: DocumentEntity, credited: Boolean = false, onClick: () -> Unit) {
             d.status == DocStatus.CANCELLED -> Pill("בוטל", MaterialTheme.colorScheme.outline)
             d.allocationPending -> Pill("ממתין להקצאה", Warn)
             credited -> Pill("זוכתה", MaterialTheme.colorScheme.outline)
+            unpaid > 0 -> Pill("לתשלום ${Money.format(unpaid, false)}", Warn)
             else -> Text(
                 Money.format(if (d.type == DocType.CREDIT_NOTE) -d.total else d.total, false),
                 fontWeight = FontWeight.Bold,
@@ -110,7 +111,7 @@ fun DocRow(d: DocumentEntity, credited: Boolean = false, onClick: () -> Unit) {
     }
 }
 
-private enum class DocFilter(val label: String) { MONTH("החודש"), YEAR("השנה"), ALL("הכול"), PENDING("ממתינים להקצאה") }
+private enum class DocFilter(val label: String) { MONTH("החודש"), YEAR("השנה"), ALL("הכול"), OPEN("לא שולמו"), PENDING("ממתינים להקצאה") }
 
 @Composable
 fun DocumentsScreen(s: Summary, nav: NavHostController) {
@@ -121,6 +122,7 @@ fun DocumentsScreen(s: Summary, nav: NavHostController) {
             DocFilter.MONTH -> d.date.year == s.today.year && d.date.month == s.today.month
             DocFilter.YEAR -> d.date.year == s.today.year
             DocFilter.ALL -> true
+            DocFilter.OPEN -> s.remainingFor(d) > 0
             DocFilter.PENDING -> d.allocationPending
         }
     }.filter { d ->
@@ -139,7 +141,7 @@ fun DocumentsScreen(s: Summary, nav: NavHostController) {
             }
             if (list.isEmpty()) item { Note("אין מסמכים להצגה") }
             items(list, key = { it.id }) { d ->
-                DocRow(d, d.id in s.creditedIds) { nav.openDoc(d.id) }
+                DocRow(d, d.id in s.creditedIds, s.remainingFor(d)) { nav.openDoc(d.id) }
                 HorizontalDivider()
             }
         }

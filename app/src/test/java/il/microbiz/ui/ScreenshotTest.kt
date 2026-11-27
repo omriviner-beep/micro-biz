@@ -109,8 +109,12 @@ class ScreenshotTest {
 
     @Test fun tabs() {
         val repo = seed()
-        compose.setContent { AppRoot(repo) }
+        val backup = il.microbiz.BackupController(ctx, { repo }, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), File(ctx.filesDir, "x.db"))
+        compose.setContent { AppRoot(repo, backup) }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("משימות").fetchSemanticsNodes().isNotEmpty() }
+        tab("עוד"); shot("10-more")
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("שחזור מגיבוי"))
+        shot("11-more-backup")
         tab("הוצאות"); shot("5-expenses")
         tab("דוחות"); shot("6-reports-top")
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("הערכת מס: משכורת ועסק"))

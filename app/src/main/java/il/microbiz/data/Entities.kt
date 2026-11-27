@@ -84,6 +84,8 @@ data class DocumentEntity(
     val withholding: Long = 0,
     /** בחשבונית זיכוי: המסמך שהיא מזכה. */
     val creditForId: Long? = null,
+    /** בקבלה: חשבונית המס שהתשלום הזה סוגר (כולה או חלקה). */
+    val paysForId: Long? = null,
     val allocationRequired: Boolean = false,
     val allocationNo: String? = null,
     val status: DocStatus = DocStatus.ISSUED,

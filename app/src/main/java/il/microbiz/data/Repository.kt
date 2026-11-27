@@ -7,6 +7,7 @@ import il.microbiz.domain.DocumentRules
 import il.microbiz.domain.ExpenseLine
 import il.microbiz.domain.Money
 import il.microbiz.domain.PaymentMethod
+import il.microbiz.domain.Payments
 import il.microbiz.domain.Vat
 import il.microbiz.domain.YearParams
 import il.microbiz.pdf.DocumentPdf
@@ -16,8 +17,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.math.BigDecimal
 import java.time.LocalDate
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 data class DocumentDraft(
     val type: DocType,
@@ -31,6 +30,8 @@ data class DocumentDraft(
     val paymentMethod: PaymentMethod?,
     val reference: String,
     val withholding: Long = 0,
+    /** קבלה שסוגרת חשבונית מס קיימת. */
+    val paysForId: Long? = null,
 )
 
 class AppException(message: String) : Exception(message)
@@ -41,6 +42,8 @@ class Repository(
     private val cacheDir: File,
     private val dbFile: File,
     private val pdfWriter: PdfWriter = DocumentPdf,
+    /** נקרא אחרי כל שינוי בנתונים (לגיבוי האוטומטי). */
+    private val onDataChanged: () -> Unit = {},
 ) {
     val business = db.business().observe()
     val documents = db.documents().observeAll()
@@ -62,7 +65,7 @@ class Repository(
         }
     }
 
-    suspend fun saveBusiness(b: BusinessEntity) = db.business().save(b)
+    suspend fun saveBusiness(b: BusinessEntity) { db.business().save(b); onDataChanged() }
 
     suspend fun nextNumber(type: DocType): Long = db.sequences().get(type)?.next ?: 1
 
@@ -77,6 +80,12 @@ class Repository(
         val vat = if (draft.type.hasVat) Vat.onNet(net, params.vatRate) else 0L
         val needsAllocation = Allocation.isRequired(profile, draft.type, draft.clientIsBusiness, net, draft.date, params)
         val hasPayment = draft.type != DocType.TAX_INVOICE
+        if (draft.paysForId != null) {
+            if (draft.type != DocType.RECEIPT) throw AppException("תשלום על חשבונית מס מתועד בקבלה")
+            val invoice = db.documents().get(draft.paysForId) ?: throw AppException("החשבונית לא נמצאה")
+            if (invoice.type != DocType.TAX_INVOICE) throw AppException("אפשר להפיק קבלה רק על חשבונית מס")
+            DocumentRules.validatePayment(remainingFor(invoice), net)?.let { throw AppException(it.message) }
+        }
 
         val saved = db.withTransaction {
             val clientId = draft.clientId ?: ensureClient(draft)
@@ -89,12 +98,13 @@ class Repository(
                 paymentMethod = if (hasPayment) draft.paymentMethod else null,
                 reference = if (hasPayment) draft.reference.trim() else "",
                 withholding = draft.withholding, allocationRequired = needsAllocation,
+                paysForId = draft.paysForId,
             )
             val id = db.documents().insert(doc)
             db.sequences().save(SequenceEntity(draft.type, number + 1))
             doc.copy(id = id)
         }
-        renderPdf(saved)
+        renderPdf(saved).also { onDataChanged() }
     }
 
     /** חשבונית זיכוי למסמך קיים. המסמך המקורי לא משתנה. */
@@ -117,7 +127,7 @@ class Repository(
             db.sequences().save(SequenceEntity(DocType.CREDIT_NOTE, number + 1))
             doc.copy(id = id)
         }
-        renderPdf(saved)
+        renderPdf(saved).also { onDataChanged() }
     }
 
     /** ביטול קבלה של עוסק פטור. המסמך נשאר ברצף עם סימון וסיבה. */
@@ -126,6 +136,7 @@ class Repository(
         val doc = db.documents().get(id) ?: throw AppException("המסמך לא נמצא")
         if (doc.type.hasVat) throw AppException("חשבונית מס מתקנים בחשבונית זיכוי ולא בביטול")
         if (db.documents().cancel(id, reason.trim()) == 0) throw AppException("המסמך כבר בוטל")
+        onDataChanged()
     }
 
     /** הזנת מספר הקצאה שהתקבל מרשות המסים. ה-PDF מופק מחדש וכולל את המספר. */
@@ -134,7 +145,15 @@ class Repository(
         if (clean.length < 6) throw AppException("מספר ההקצאה לא נראה תקין")
         if (db.documents().setAllocation(id, clean) == 0) throw AppException("כבר הוזן מספר הקצאה למסמך")
         db.documents().get(id)?.let { renderPdf(it, suffix = "-alloc") }
+        onDataChanged()
     }
+
+    /** יתרה לתשלום בחשבונית מס, אחרי זיכויים וקבלות. */
+    suspend fun remainingFor(invoice: DocumentEntity): Long = Payments.remaining(
+        invoice.total,
+        db.documents().creditsFor(invoice.id).sumOf { it.total },
+        db.documents().paymentsFor(invoice.id).sumOf { it.total },
+    )
 
     private suspend fun ensureClient(d: DocumentDraft): Long =
         db.clients().byName(d.clientName.trim())?.id
@@ -142,7 +161,7 @@ class Repository(
 
     private suspend fun renderPdf(doc: DocumentEntity, suffix: String = ""): DocumentEntity {
         val business = db.business().get() ?: return doc
-        val original = doc.creditForId?.let { db.documents().get(it) }
+        val original = (doc.creditForId ?: doc.paysForId)?.let { db.documents().get(it) }
         val file = File(filesDir, "docs/${doc.type.name.lowercase()}-${doc.displayNumber}$suffix.pdf")
         pdfWriter.write(file, business, doc, original)
         val hash = DocumentPdf.sha256(file)
@@ -150,21 +169,37 @@ class Repository(
         return doc.copy(pdfPath = file.absolutePath, sha256 = hash)
     }
 
-    suspend fun saveClient(c: ClientEntity) = db.clients().save(c)
+    suspend fun saveClient(c: ClientEntity) { db.clients().save(c); onDataChanged() }
 
-    suspend fun addExpense(date: LocalDate, supplier: String, docNo: String, gross: Long?, vat: Long?, category: ExpenseCategory, today: LocalDate = LocalDate.now()) {
+    /** קובץ ה-PDF של מסמך. נמצא לפי שם הקובץ, כדי שיעבוד גם אחרי שחזור במכשיר אחר. */
+    fun pdfFile(d: DocumentEntity): File? = d.pdfPath?.let { File(filesDir, "docs/" + File(it).name) }?.takeIf { it.exists() }
+    fun imageFile(e: ExpenseEntity): File? = e.imagePath?.let { File(filesDir, "expenses/" + File(it).name) }?.takeIf { it.exists() }
+    val expensesDir get() = File(filesDir, "expenses").apply { mkdirs() }
+
+    fun close() = db.close()
+
+    suspend fun addExpense(date: LocalDate, supplier: String, docNo: String, gross: Long?, vat: Long?, category: ExpenseCategory, today: LocalDate = LocalDate.now(), imagePath: String? = null) {
         if (gross == null || gross <= 0) throw AppException("יש להזין סכום")
         if (supplier.isBlank()) throw AppException("יש להזין ספק")
         if (date.isAfter(today)) throw AppException("תאריך עתידי")
         val v = vat ?: 0
         if (v > gross) throw AppException("המע״מ גבוה מהסכום הכולל")
-        db.expenses().insert(ExpenseEntity(date = date, supplier = supplier.trim(), docNo = docNo.trim(), gross = gross, vat = v, category = category))
+        db.expenses().insert(ExpenseEntity(date = date, supplier = supplier.trim(), docNo = docNo.trim(), gross = gross, vat = v, category = category, imagePath = imagePath))
+        onDataChanged()
     }
 
-    suspend fun deleteExpense(id: Long) = db.expenses().delete(id)
+    suspend fun deleteExpense(id: Long) {
+        db.expenses().get(id)?.let { e -> imageFile(e)?.delete() }
+        db.expenses().delete(id)
+        onDataChanged()
+    }
 
-    suspend fun setFiled(key: String, filed: Boolean, amount: Long? = null) =
+    suspend fun setFiled(key: String, filed: Boolean, amount: Long? = null) {
         if (filed) db.filings().save(FilingEntity(key, System.currentTimeMillis(), amount)) else db.filings().delete(key)
+        onDataChanged()
+    }
+
+    suspend fun documentCount(): Int = db.documents().all().size
 
     /** ספר תקבולים כ-CSV (UTF-8 עם BOM כדי שאקסל יקרא עברית). */
     suspend fun exportJournalCsv(): File = withContext(Dispatchers.IO) {
@@ -173,24 +208,11 @@ class Repository(
         out
     }
 
-    /** גיבוי מלא: מסד הנתונים, כל קובצי ה-PDF, ספר תקבולים, הוצאות וטביעות. */
-    suspend fun exportZip(): File = withContext(Dispatchers.IO) {
+    /** גיבוי מלא: מסד הנתונים, כל קובצי ה-PDF ותמונות ההוצאות, ספר תקבולים, הוצאות וטביעות. */
+    suspend fun exportZip(target: File = File(cacheDir, "exports/micro-biz-backup-${LocalDate.now()}.zip")): File = withContext(Dispatchers.IO) {
         db.query("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-        val docs = db.documents().all()
-        val out = File(cacheDir, "exports/micro-biz-backup-${LocalDate.now()}.zip").apply { parentFile?.mkdirs() }
-        ZipOutputStream(out.outputStream()).use { zip ->
-            fun put(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
-            if (dbFile.exists()) put(AppDatabase.NAME, dbFile.readBytes())
-            put("journal.csv", ("﻿" + journalCsv(docs)).toByteArray())
-            put("expenses.csv", ("﻿" + expensesCsv(db.expenses().all())).toByteArray())
-            val hashes = StringBuilder()
-            File(filesDir, "docs").listFiles()?.sortedBy { it.name }?.forEach { f ->
-                put("docs/${f.name}", f.readBytes())
-                hashes.append(DocumentPdf.sha256(f)).append("  docs/").append(f.name).append('\n')
-            }
-            put("hashes.txt", hashes.toString().toByteArray())
-        }
-        out
+        Backup.write(target, dbFile, filesDir, journalCsv(db.documents().all()), expensesCsv(db.expenses().all()))
+        target
     }
 
     companion object {

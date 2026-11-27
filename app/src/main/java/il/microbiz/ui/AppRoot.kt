@@ -36,6 +36,9 @@ import il.microbiz.ui.screens.OnboardingScreen
 import il.microbiz.ui.screens.ReportsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import il.microbiz.BackupController
+import il.microbiz.BackupStatus
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
@@ -53,24 +56,25 @@ private sealed interface Boot {
 }
 
 @Composable
-fun AppRoot(repo: Repository) = MicroBizTheme {
+fun AppRoot(repo: Repository, backup: BackupController? = null) = MicroBizTheme {
     val boot by produceState<Boot>(Boot.Loading, repo) {
         // החישובים רצים ברקע, והעדכון למסך תמיד על ה-thread הראשי.
         withContext(Dispatchers.Main.immediate) {
-            combine(repo.business, repo.documents, repo.expenses, repo.filings) { b, d, e, f ->
-                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f))
+            val backupFlow = backup?.status ?: flowOf(BackupStatus(null, null, null, false))
+            combine(repo.business, repo.documents, repo.expenses, repo.filings, backupFlow) { b, d, e, f, bs ->
+                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f, backup = bs))
             }.flowOn(Dispatchers.Default).collect { value = it }
         }
     }
     when (val s = boot) {
         Boot.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        Boot.Missing -> OnboardingScreen(repo)
-        is Boot.Ready -> Main(repo, s.summary)
+        Boot.Missing -> OnboardingScreen(repo, backup)
+        is Boot.Ready -> Main(repo, s.summary, backup)
     }
 }
 
 @Composable
-private fun Main(repo: Repository, summary: Summary) {
+private fun Main(repo: Repository, summary: Summary, backup: BackupController?) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -94,8 +98,10 @@ private fun Main(repo: Repository, summary: Summary) {
             composable("docs") { DocumentsScreen(summary, nav) }
             composable("expenses") { ExpensesScreen(repo, summary) }
             composable("reports") { ReportsScreen(repo, summary) }
-            composable("more") { MoreScreen(repo, summary, nav) }
-            composable("doc/new") { NewDocumentScreen(repo, summary, clients, nav) }
+            composable("more") { MoreScreen(repo, summary, nav, backup) }
+            composable("doc/new?paysFor={paysFor}", arguments = listOf(navArgument("paysFor") { type = NavType.LongType; defaultValue = -1L })) {
+                NewDocumentScreen(repo, summary, clients, nav, paysFor = it.arguments?.getLong("paysFor")?.takeIf { id -> id > 0 })
+            }
             composable("doc/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                 DocumentScreen(repo, summary, it.arguments!!.getLong("id"), nav)
             }

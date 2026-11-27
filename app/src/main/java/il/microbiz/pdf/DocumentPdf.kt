@@ -107,8 +107,9 @@ object DocumentPdf : PdfWriter {
         y += row(c, "תאריך", d.date.format(dateFmt), y, body) + 4
         val client = d.clientName + if (d.clientTaxId.isNotBlank()) " · ע.מ./ת.ז. ${d.clientTaxId}" else ""
         y += row(c, "לכבוד", client, y, body) + 4
-        if (d.type == DocType.CREDIT_NOTE && original != null) {
-            y += row(c, "מזכה את", "${original.type.label} ${original.displayNumber} מ-${original.date.format(dateFmt)}", y, body) + 4
+        if (original != null) {
+            val label = if (d.type == DocType.CREDIT_NOTE) "מזכה את" else "עבור"
+            y += row(c, label, "${original.type.label} ${original.displayNumber} מ-${original.date.format(dateFmt)}", y, body) + 4
         }
         if (!d.allocationNo.isNullOrBlank()) y += row(c, "מספר הקצאה", d.allocationNo, y, body) + 4
         y += 12

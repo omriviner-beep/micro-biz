@@ -35,6 +35,8 @@ import il.microbiz.domain.IncomeTrack
 import il.microbiz.domain.Money
 import il.microbiz.domain.Turnover
 import il.microbiz.domain.VatStatus
+import il.microbiz.BackupController
+import il.microbiz.ui.BackupSection
 import il.microbiz.ui.Banner
 import il.microbiz.ui.Choice
 import il.microbiz.ui.Field
@@ -47,7 +49,7 @@ import il.microbiz.ui.shareFile
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController) {
+fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController, backup: BackupController? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -66,10 +68,7 @@ fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController) {
             KeyValue("תנאי עובד עצמאי (הכנסה)", "${Money.format(s.params.btlFullIncome, false)} או ${s.params.btlPartialHours} ש׳ + ${Money.format(s.params.btlPartialIncome, false)}")
             Note("הערכים נאספו בנובמבר 2026 ממקורות שחלקם לא רשמיים. יש לאמת מול רשות המסים וביטוח לאומי.", Warn)
         }
-        Section("גיבוי") {
-            Note("גיבוי מלא כקובץ ZIP. שמור/י אותו ב-Google Drive או שלח/י לעצמך. גיבוי אוטומטי מתוכנן לשלב הבא.")
-            Button(onClick = { scope.launch { shareFile(context, repo.exportZip(), "application/zip", subject = "גיבוי Micro-Biz") } }) { Text("גבה עכשיו") }
-        }
+        BackupSection(repo, backup)
         Section("פרטיות") {
             PRIVACY_POINTS.forEach { Note("• $it") }
         }

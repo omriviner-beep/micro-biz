@@ -61,15 +61,18 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewDocumentScreen(repo: Repository, s: Summary, clients: List<ClientEntity>, nav: NavHostController) {
+fun NewDocumentScreen(repo: Repository, s: Summary, clients: List<ClientEntity>, nav: NavHostController, paysFor: Long? = null) {
     val types = s.profile.issuableTypes
-    var type by rememberSaveable { mutableStateOf(types.first()) }
-    var clientName by rememberSaveable { mutableStateOf("") }
-    var clientTaxId by rememberSaveable { mutableStateOf("") }
-    var clientIsBusiness by rememberSaveable { mutableStateOf(false) }
-    var clientId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var description by rememberSaveable { mutableStateOf("") }
-    var amount by rememberSaveable { mutableStateOf("") }
+    // קבלה על חשבונית מס קיימת: הלקוח, התיאור והיתרה ממולאים מהחשבונית.
+    val invoice = paysFor?.let { id -> s.docs.firstOrNull { it.id == id } }
+    val invoiceLeft = invoice?.let { s.remainingFor(it) } ?: 0L
+    var type by rememberSaveable { mutableStateOf(if (invoice != null) DocType.RECEIPT else types.first()) }
+    var clientName by rememberSaveable { mutableStateOf(invoice?.clientName ?: "") }
+    var clientTaxId by rememberSaveable { mutableStateOf(invoice?.clientTaxId ?: "") }
+    var clientIsBusiness by rememberSaveable { mutableStateOf(invoice?.clientIsBusiness ?: false) }
+    var clientId by rememberSaveable { mutableStateOf(invoice?.clientId) }
+    var description by rememberSaveable { mutableStateOf(invoice?.let { "תשלום עבור ${it.type.label} ${it.displayNumber}" } ?: "") }
+    var amount by rememberSaveable { mutableStateOf(invoice?.let { Money.plain(invoiceLeft) } ?: "") }
     var method by rememberSaveable { mutableStateOf(PaymentMethod.BIT) }
     var reference by rememberSaveable { mutableStateOf("") }
     var withholding by rememberSaveable { mutableStateOf("") }
@@ -97,7 +100,8 @@ fun NewDocumentScreen(repo: Repository, s: Summary, clients: List<ClientEntity>,
         Text("${type.label} חדשה", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         val next by produceState<Long?>(null, type, s.docs.size) { value = repo.nextNumber(type) }
         Note("מספר ${next?.toString()?.padStart(4, '0') ?: ""}")
-        if (types.size > 1) Choice(types, type, { it.label }) { type = it }
+        if (invoice != null) Banner("קבלה על ${invoice.type.label} ${invoice.displayNumber} · יתרה לתשלום ${Money.format(invoiceLeft)}", MaterialTheme.colorScheme.secondary)
+        else if (types.size > 1) Choice(types, type, { it.label }) { type = it }
 
         ExposedDropdownMenuBox(expanded = menu && matches.isNotEmpty(), onExpandedChange = { menu = it }) {
             OutlinedTextField(
@@ -140,9 +144,10 @@ fun NewDocumentScreen(repo: Repository, s: Summary, clients: List<ClientEntity>,
                     try {
                         val doc = repo.issue(
                             DocumentDraft(type, date, clientId, clientName, clientTaxId, clientIsBusiness, description, net,
-                                if (hasPayment) method else null, reference, Money.parse(withholding) ?: 0),
+                                if (hasPayment) method else null, reference, Money.parse(withholding) ?: 0, paysForId = invoice?.id),
                         )
-                        nav.navigate("doc/${doc.id}") { popUpTo("doc/new") { inclusive = true } }
+                        nav.popBackStack()
+                        nav.navigate("doc/${doc.id}")
                     } catch (e: AppException) { error = e.message } catch (e: Exception) { error = "שגיאה בהפקה: ${e.message}" } finally { busy = false }
                 }
             },
@@ -163,9 +168,11 @@ fun DocumentScreen(repo: Repository, s: Summary, id: Long, nav: NavHostControlle
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val d = doc ?: return Note("טוען…")
-    val original = d.creditForId?.let { cid -> s.docs.firstOrNull { it.id == cid } }
+    val original = (d.creditForId ?: d.paysForId)?.let { cid -> s.docs.firstOrNull { it.id == cid } }
+    val payments = s.docs.filter { it.paysForId == d.id }
+    val left = s.remainingFor(d)
     val creditedNet = credits.sumOf { it.net }
-    val pdf = d.pdfPath?.let(::File)?.takeIf { it.exists() }
+    val pdf = repo.pdfFile(d)
 
     fun run(block: suspend () -> Unit) = scope.launch {
         error = null
@@ -182,7 +189,7 @@ fun DocumentScreen(repo: Repository, s: Summary, id: Long, nav: NavHostControlle
             KeyValue("לקוח", d.clientName)
             if (d.clientTaxId.isNotBlank()) KeyValue("ע.מ. לקוח", d.clientTaxId)
             KeyValue("תיאור", d.description)
-            if (original != null) KeyValue("מזכה את", "${original.type.label} ${original.displayNumber}")
+            if (original != null) KeyValue(if (d.type == DocType.CREDIT_NOTE) "מזכה את" else "עבור", "${original.type.label} ${original.displayNumber}")
             if (d.type.hasVat) {
                 KeyValue("לפני מע״מ", Money.format(d.net))
                 KeyValue("מע״מ ${d.vatRateBp / 100}%", Money.format(d.vat))
@@ -192,6 +199,12 @@ fun DocumentScreen(repo: Repository, s: Summary, id: Long, nav: NavHostControlle
             if (d.withholding > 0) KeyValue("ניכוי במקור", Money.format(d.withholding))
             d.allocationNo?.let { KeyValue("מספר הקצאה", it) }
             d.sha256?.let { Note("טביעת SHA-256: ${it.take(16)}…") }
+        }
+        if (d.type == DocType.TAX_INVOICE && d.status == DocStatus.ISSUED) Section("תשלום") {
+            KeyValue("שולם", Money.format(payments.filter { it.status == DocStatus.ISSUED }.sumOf { it.total }))
+            KeyValue("יתרה לתשלום", Money.format(left), bold = true, valueColor = if (left > 0) Warn else Good)
+            payments.forEach { p -> DocRow(p) { nav.navigate("doc/${p.id}") } }
+            if (left > 0) Button(onClick = { nav.navigate("doc/new?paysFor=${d.id}") }, modifier = Modifier.fillMaxWidth()) { Text("הפקת קבלה על תשלום") }
         }
         if (pdf != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { shareFile(context, pdf, "application/pdf", subject = "${d.type.label} ${d.displayNumber}") }) { Text("שיתוף") }

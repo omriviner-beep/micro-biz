@@ -35,7 +35,9 @@ import il.microbiz.domain.IncomeTrack
 import il.microbiz.domain.Money
 import il.microbiz.domain.Profile
 import il.microbiz.domain.VatStatus
+import il.microbiz.BackupController
 import il.microbiz.ui.Banner
+import il.microbiz.ui.RestoreButton
 import il.microbiz.ui.Choice
 import il.microbiz.ui.Field
 import il.microbiz.ui.Good
@@ -47,7 +49,7 @@ import java.time.LocalDate
 
 /** אשף הקמה בארבעה שלבים: פרטי העסק, מעמד, זכאות, מספור. */
 @Composable
-fun OnboardingScreen(repo: Repository) {
+fun OnboardingScreen(repo: Repository, backup: BackupController? = null) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf("") }
     var taxId by rememberSaveable { mutableStateOf("") }
@@ -74,6 +76,10 @@ fun OnboardingScreen(repo: Repository) {
             Text("ברוך הבא ל-Micro-Biz", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             LinearProgressIndicator(progress = { (step + 1f) / steps }, modifier = Modifier.fillMaxWidth().height(4.dp))
             Note("שלב ${step + 1} מתוך $steps")
+            if (step == 0 && backup != null) Section {
+                Note("עברת לטלפון חדש או התקנת מחדש? אפשר לשחזר את כל הנתונים מקובץ גיבוי.")
+                RestoreButton(backup, hasData = false)
+            }
             when (shown) {
                 0 -> Section("פרטי העסק") {
                     Note("מופיעים בראש כל מסמך")

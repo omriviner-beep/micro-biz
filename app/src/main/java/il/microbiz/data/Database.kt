@@ -11,6 +11,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Upsert
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import il.microbiz.domain.BtlStatus
 import il.microbiz.domain.DocType
@@ -70,6 +71,7 @@ interface DocumentDao {
     @Query("SELECT * FROM document ORDER BY type, number") suspend fun all(): List<DocumentEntity>
     @Query("SELECT * FROM document WHERE creditForId = :id") suspend fun creditsFor(id: Long): List<DocumentEntity>
     @Query("SELECT * FROM document WHERE creditForId = :id") fun observeCreditsFor(id: Long): Flow<List<DocumentEntity>>
+    @Query("SELECT * FROM document WHERE paysForId = :id AND status = 'ISSUED'") suspend fun paymentsFor(id: Long): List<DocumentEntity>
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(d: DocumentEntity): Long
 
     // אלה העדכונים היחידים שמותרים אחרי הפקה. הטריגרים במסד חוסמים כל שינוי בסכומים.
@@ -85,6 +87,7 @@ interface DocumentDao {
 interface ExpenseDao {
     @Query("SELECT * FROM expense ORDER BY date DESC, id DESC") fun observeAll(): Flow<List<ExpenseEntity>>
     @Query("SELECT * FROM expense") suspend fun all(): List<ExpenseEntity>
+    @Query("SELECT * FROM expense WHERE id = :id") suspend fun get(id: Long): ExpenseEntity?
     @Insert suspend fun insert(e: ExpenseEntity): Long
     @Query("DELETE FROM expense WHERE id = :id") suspend fun delete(id: Long)
 }
@@ -98,7 +101,7 @@ interface FilingDao {
 
 @Database(
     entities = [BusinessEntity::class, SequenceEntity::class, ClientEntity::class, DocumentEntity::class, ExpenseEntity::class, FilingEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -120,10 +123,20 @@ abstract class AppDatabase : RoomDatabase() {
         val IMMUTABILITY_TRIGGERS = listOf(
             """CREATE TRIGGER IF NOT EXISTS document_no_delete BEFORE DELETE ON document
                BEGIN SELECT RAISE(ABORT, 'documents cannot be deleted'); END""",
-            """CREATE TRIGGER IF NOT EXISTS document_immutable BEFORE UPDATE OF
-               type, number, date, clientName, clientTaxId, description, net, vat, vatRateBp, paymentMethod, reference, withholding, creditForId
+            // נבנה מחדש בכל פתיחה, כדי שעמודות שנוספו בגרסאות חדשות יוגנו גם הן.
+            "DROP TRIGGER IF EXISTS document_immutable",
+            """CREATE TRIGGER document_immutable BEFORE UPDATE OF
+               type, number, date, clientName, clientTaxId, description, net, vat, vatRateBp, paymentMethod, reference, withholding, creditForId, paysForId
                ON document BEGIN SELECT RAISE(ABORT, 'issued documents are immutable'); END""",
         )
+
+        /** גרסה 2: קבלה יכולה לסגור חשבונית מס (paysForId). */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE document ADD COLUMN paysForId INTEGER")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2)
 
         private val triggers = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) = IMMUTABILITY_TRIGGERS.forEach(db::execSQL)
@@ -131,7 +144,11 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, NAME).addCallback(triggers).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, NAME).addMigrations(*MIGRATIONS).addCallback(triggers).build()
+
+        /** פתיחה של קובץ מסד נתונים בנתיב מסוים (לבדיקות ולשחזור). */
+        fun atPath(context: Context, path: String): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, path).addMigrations(*MIGRATIONS).addCallback(triggers).build()
 
         /** לבדיקות: מסד בזיכרון עם אותם טריגרים. */
         fun inMemory(context: Context): AppDatabase =

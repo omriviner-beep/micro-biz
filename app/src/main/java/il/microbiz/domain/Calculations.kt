@@ -194,6 +194,12 @@ object Btl {
     }
 }
 
+object Payments {
+    /** יתרה לתשלום בחשבונית מס: הסכום הכולל, פחות חשבוניות זיכוי, פחות קבלות שכבר הופקו עליה. */
+    fun remaining(invoiceTotal: Long, creditedTotal: Long, paidTotal: Long): Long =
+        (invoiceTotal - creditedTotal - paidTotal).coerceAtLeast(0)
+}
+
 object DocumentRules {
     sealed interface Problem { val message: String }
     data class Invalid(override val message: String) : Problem
@@ -203,6 +209,14 @@ object DocumentRules {
         date.isAfter(today) -> Invalid("אי אפשר להפיק מסמך בתאריך עתידי")
         clientName.isBlank() -> Invalid("יש לבחור או להזין לקוח")
         description.isBlank() -> Invalid("יש להזין תיאור")
+        else -> null
+    }
+
+    /** קבלה על חשבונית מס לא יכולה לעלות על היתרה לתשלום. */
+    fun validatePayment(remaining: Long, amount: Long?): Problem? = when {
+        remaining <= 0 -> Invalid("החשבונית כבר שולמה במלואה")
+        amount == null || amount <= 0 -> Invalid("יש להזין סכום חיובי")
+        amount > remaining -> Invalid("הסכום גבוה מהיתרה לתשלום (${Money.format(remaining)})")
         else -> null
     }
 
