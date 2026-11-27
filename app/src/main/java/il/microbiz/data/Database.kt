@@ -38,6 +38,8 @@ class Converters {
     @TypeConverter fun status(v: String): DocStatus = DocStatus.valueOf(v)
     @TypeConverter fun cat(v: ExpenseCategory): String = v.name
     @TypeConverter fun cat(v: String): ExpenseCategory = ExpenseCategory.valueOf(v)
+    @TypeConverter fun kind(v: PaymentKind): String = v.name
+    @TypeConverter fun kind(v: String): PaymentKind = PaymentKind.valueOf(v)
 }
 
 @Dao
@@ -93,6 +95,14 @@ interface ExpenseDao {
 }
 
 @Dao
+interface PaymentDao {
+    @Query("SELECT * FROM payment ORDER BY date DESC, id DESC") fun observeAll(): Flow<List<PaymentEntity>>
+    @Query("SELECT * FROM payment") suspend fun all(): List<PaymentEntity>
+    @Insert suspend fun insert(p: PaymentEntity): Long
+    @Query("DELETE FROM payment WHERE id = :id") suspend fun delete(id: Long)
+}
+
+@Dao
 interface FilingDao {
     @Query("SELECT * FROM filing") fun observeAll(): Flow<List<FilingEntity>>
     @Upsert suspend fun save(f: FilingEntity)
@@ -100,8 +110,8 @@ interface FilingDao {
 }
 
 @Database(
-    entities = [BusinessEntity::class, SequenceEntity::class, ClientEntity::class, DocumentEntity::class, ExpenseEntity::class, FilingEntity::class],
-    version = 2,
+    entities = [BusinessEntity::class, SequenceEntity::class, ClientEntity::class, DocumentEntity::class, ExpenseEntity::class, FilingEntity::class, PaymentEntity::class],
+    version = 3,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -112,6 +122,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun documents(): DocumentDao
     abstract fun expenses(): ExpenseDao
     abstract fun filings(): FilingDao
+    abstract fun payments(): PaymentDao
 
     companion object {
         const val NAME = "microbiz.db"
@@ -136,7 +147,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE document ADD COLUMN paysForId INTEGER")
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2)
+        /** גרסה 3: מעקב תשלומים לביטוח לאומי ולמס הכנסה. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE business ADD COLUMN btlDeclaredMonthlyIncome INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE business ADD COLUMN btlMonthlyAdvance INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `payment` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `date` INTEGER NOT NULL, `amount` INTEGER NOT NULL, `note` TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payment_date` ON `payment` (`date`)")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
         private val triggers = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) = IMMUTABILITY_TRIGGERS.forEach(db::execSQL)

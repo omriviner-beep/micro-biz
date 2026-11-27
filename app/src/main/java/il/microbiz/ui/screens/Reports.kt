@@ -142,8 +142,14 @@ fun ReportsScreen(repo: Repository, s: Summary) {
                 KeyValue("הערכת דמי ביטוח לחודש", if (s.profile.hasSalary) "עד ${Money.format(s.btlEstimate, false)}" else Money.format(s.btlEstimate, false), bold = true)
                 if (s.profile.hasSalary) Note("לשכיר/ה המקורות חלוקים אם חל פטור, ולכן ייתכן שהסכום בפועל יהיה ₪0. המעמד והחיוב הסופיים נקבעים בביטוח לאומי.")
             } else {
-                Note("מקדמה חודשית מינימלית ב-${s.year}: ${Money.format(s.params.btlMinMonthlyAdvance, false)}. כדאי לעדכן את ההכנסה הצפויה בביטוח לאומי אם היא השתנתה.")
+                BtlTrackingBlock(repo, s)
+                Note("מקדמה חודשית מינימלית ב-${s.year}: ${Money.format(s.params.btlMinMonthlyAdvance, false)}.")
             }
+        }
+
+        // מקדמות מס הכנסה (במסלול הרגיל, לפי דרישת פקיד השומה)
+        if (!s.profile.isMicro) Section("מקדמות מס הכנסה") {
+            PaymentsList(repo, s, il.microbiz.data.PaymentKind.TAX_ADVANCE, s.payments.filter { it.kind == il.microbiz.data.PaymentKind.TAX_ADVANCE }, s.taxAdvancesYtd, 0)
         }
 
         // R1 + R8: ייצוא

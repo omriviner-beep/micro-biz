@@ -155,6 +155,12 @@ private fun AddExpense(repo: Repository, s: Summary, onDone: () -> Unit) {
                 TextButton(onClick = { File(path).delete(); imagePath = null }) { Text("הסרה") }
             }
         }
+        // ספקים קבועים: לחיצה ממלאת ספק וקטגוריה, כדי לחסוך הקלדה.
+        val recent = s.expenses.distinctBy { it.supplier }.take(6)
+        if (recent.isNotEmpty() && supplier.isBlank()) {
+            Note("ספקים אחרונים")
+            Choice(recent, null, { it.supplier }) { e -> supplier = e.supplier; category = e.category }
+        }
         Field("ספק", supplier, { supplier = it })
         Field("מס׳ חשבונית ספק", docNo, { docNo = it })
         Field("סכום כולל", gross, { gross = it }, number = true)

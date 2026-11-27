@@ -200,6 +200,25 @@ object Payments {
         (invoiceTotal - creditedTotal - paidTotal).coerceAtLeast(0)
 }
 
+object BtlTracking {
+    /**
+     * פער בין ההכנסה בפועל להכנסה שדווחה לביטוח לאומי, באחוזים (חיובי = מרוויח/ה יותר ממה שדווח).
+     * null כשלא דווחה הכנסה.
+     */
+    fun gapPercent(actualMonthly: Long, declaredMonthly: Long): Int? =
+        if (declaredMonthly <= 0) null else kotlin.math.round((actualMonthly - declaredMonthly) * 100.0 / declaredMonthly).toInt()
+
+    /** פער של יותר מ-15% לכל כיוון: כדאי לעדכן את ביטוח לאומי, כדי לא להגיע לחוב או לתשלום יתר בסוף השנה. */
+    fun shouldUpdate(gap: Int?): Boolean = gap != null && kotlin.math.abs(gap) > 15
+
+    /** החודשים בשנה הנוכחית (עד החודש הקודם) שלא נרשם בהם תשלום מקדמה. */
+    fun monthsWithoutPayment(paidDates: List<LocalDate>, today: LocalDate, since: LocalDate): List<Int> {
+        val paid = paidDates.filter { it.year == today.year }.map { it.monthValue }.toSet()
+        val first = if (since.year == today.year) since.monthValue else 1
+        return (first until today.monthValue).filter { it !in paid }
+    }
+}
+
 object DocumentRules {
     sealed interface Problem { val message: String }
     data class Invalid(override val message: String) : Problem

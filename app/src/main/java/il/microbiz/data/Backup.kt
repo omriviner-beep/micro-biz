@@ -30,15 +30,16 @@ object Backup {
     private val dataDirs = listOf("docs", "expenses")
 
     /** רק שמות כאלה מותרים בתוך הגיבוי. כך קובץ זדוני לא יכול לכתוב מחוץ לתיקיות האפליקציה. */
-    private val allowed = Regex("""^(microbiz\.db|journal\.csv|expenses\.csv|hashes\.txt|(docs|expenses)/[A-Za-z0-9._-]+\.(pdf|jpg))$""")
+    private val allowed = Regex("""^(microbiz\.db|journal\.csv|expenses\.csv|payments\.csv|hashes\.txt|(docs|expenses)/[A-Za-z0-9._-]+\.(pdf|jpg))$""")
 
-    fun write(out: File, dbFile: File, filesDir: File, journalCsv: String, expensesCsv: String) {
+    fun write(out: File, dbFile: File, filesDir: File, journalCsv: String, expensesCsv: String, paymentsCsv: String = "") {
         out.parentFile?.mkdirs()
         ZipOutputStream(out.outputStream()).use { zip ->
             fun put(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
             if (dbFile.exists()) put(DB_ENTRY, dbFile.readBytes())
             put("journal.csv", ("﻿" + journalCsv).toByteArray())
-            put("expenses.csv", ("﻿" + expensesCsv).toByteArray())
+            put("expenses.csv", ("\uFEFF" + expensesCsv).toByteArray())
+            put("payments.csv", ("\uFEFF" + paymentsCsv).toByteArray())
             val hashes = StringBuilder()
             dataDirs.forEach { dir ->
                 File(filesDir, dir).listFiles()?.filter { it.isFile && allowed.matches("$dir/${it.name}") }?.sortedBy { it.name }?.forEach { f ->

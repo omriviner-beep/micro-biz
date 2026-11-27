@@ -123,6 +123,24 @@ class ScreenshotTest {
         shot("8-reports-btl")
     }
 
+    @Test fun btl_tracking_and_lock() {
+        val repo = seed()
+        runBlocking {
+            repo.saveBusiness(business.copy(btlStatus = BtlStatus.SELF_EMPLOYED, btlDeclaredMonthlyIncome = 460_000, btlMonthlyAdvance = 41_200))
+            listOf(8, 9, 10).forEach { m -> repo.addPayment(il.microbiz.data.PaymentKind.BTL, LocalDate.of(LocalDate.now().year, m, 15), 41_200) }
+        }
+        compose.setContent { AppRoot(repo) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("משימות").fetchSemanticsNodes().isNotEmpty() }
+        tab("דוחות")
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("＋ רישום תשלום ביטוח לאומי"))
+        shot("12-btl-tracking")
+    }
+
+    @Test fun lock_screen() {
+        compose.setContent { MicroBizTheme { LockScreen(onUnlock = {}) } }
+        shot("13-lock")
+    }
+
     @Test fun new_document() {
         val repo = seed()
         compose.setContent { AppRoot(repo) }

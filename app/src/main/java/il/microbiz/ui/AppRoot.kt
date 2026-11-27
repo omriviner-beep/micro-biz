@@ -37,6 +37,7 @@ import il.microbiz.ui.screens.ReportsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import il.microbiz.AppLock
 import il.microbiz.BackupController
 import il.microbiz.BackupStatus
 import kotlinx.coroutines.flow.flowOn
@@ -56,25 +57,27 @@ private sealed interface Boot {
 }
 
 @Composable
-fun AppRoot(repo: Repository, backup: BackupController? = null) = MicroBizTheme {
+fun AppRoot(repo: Repository, backup: BackupController? = null, lock: AppLock? = null) = MicroBizTheme {
     val boot by produceState<Boot>(Boot.Loading, repo) {
         // החישובים רצים ברקע, והעדכון למסך תמיד על ה-thread הראשי.
         withContext(Dispatchers.Main.immediate) {
             val backupFlow = backup?.status ?: flowOf(BackupStatus(null, null, null, false))
-            combine(repo.business, repo.documents, repo.expenses, repo.filings, backupFlow) { b, d, e, f, bs ->
-                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f, backup = bs))
+            val records = combine(repo.business, repo.documents, repo.expenses) { b, d, e -> Triple(b, d, e) }
+            val extras = combine(repo.filings, repo.payments, backupFlow) { f, p, bs -> Triple(f, p, bs) }
+            combine(records, extras) { (b, d, e), (f, p, bs) ->
+                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f, backup = bs, payments = p))
             }.flowOn(Dispatchers.Default).collect { value = it }
         }
     }
     when (val s = boot) {
         Boot.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         Boot.Missing -> OnboardingScreen(repo, backup)
-        is Boot.Ready -> Main(repo, s.summary, backup)
+        is Boot.Ready -> Main(repo, s.summary, backup, lock)
     }
 }
 
 @Composable
-private fun Main(repo: Repository, summary: Summary, backup: BackupController?) {
+private fun Main(repo: Repository, summary: Summary, backup: BackupController?, lock: AppLock?) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -98,7 +101,7 @@ private fun Main(repo: Repository, summary: Summary, backup: BackupController?) 
             composable("docs") { DocumentsScreen(summary, nav) }
             composable("expenses") { ExpensesScreen(repo, summary) }
             composable("reports") { ReportsScreen(repo, summary) }
-            composable("more") { MoreScreen(repo, summary, nav, backup) }
+            composable("more") { MoreScreen(repo, summary, nav, backup, lock) }
             composable("doc/new?paysFor={paysFor}", arguments = listOf(navArgument("paysFor") { type = NavType.LongType; defaultValue = -1L })) {
                 NewDocumentScreen(repo, summary, clients, nav, paysFor = it.arguments?.getLong("paysFor")?.takeIf { id -> id > 0 })
             }

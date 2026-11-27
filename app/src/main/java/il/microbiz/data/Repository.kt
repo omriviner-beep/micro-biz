@@ -50,6 +50,7 @@ class Repository(
     val clients = db.clients().observeAll()
     val expenses = db.expenses().observeAll()
     val filings = db.filings().observeAll()
+    val payments = db.payments().observeAll()
 
     fun document(id: Long) = db.documents().observe(id)
     fun creditsFor(id: Long) = db.documents().observeCreditsFor(id)
@@ -201,6 +202,15 @@ class Repository(
 
     suspend fun documentCount(): Int = db.documents().all().size
 
+    suspend fun addPayment(kind: PaymentKind, date: LocalDate, amount: Long?, note: String = "", today: LocalDate = LocalDate.now()) {
+        if (amount == null || amount <= 0) throw AppException("יש להזין סכום")
+        if (date.isAfter(today)) throw AppException("תאריך עתידי")
+        db.payments().insert(PaymentEntity(kind = kind, date = date, amount = amount, note = note.trim()))
+        onDataChanged()
+    }
+
+    suspend fun deletePayment(id: Long) { db.payments().delete(id); onDataChanged() }
+
     /** ספר תקבולים כ-CSV (UTF-8 עם BOM כדי שאקסל יקרא עברית). */
     suspend fun exportJournalCsv(): File = withContext(Dispatchers.IO) {
         val out = File(cacheDir, "exports/journal.csv").apply { parentFile?.mkdirs() }
@@ -211,7 +221,7 @@ class Repository(
     /** גיבוי מלא: מסד הנתונים, כל קובצי ה-PDF ותמונות ההוצאות, ספר תקבולים, הוצאות וטביעות. */
     suspend fun exportZip(target: File = File(cacheDir, "exports/micro-biz-backup-${LocalDate.now()}.zip")): File = withContext(Dispatchers.IO) {
         db.query("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-        Backup.write(target, dbFile, filesDir, journalCsv(db.documents().all()), expensesCsv(db.expenses().all()))
+        Backup.write(target, dbFile, filesDir, journalCsv(db.documents().all()), expensesCsv(db.expenses().all()), paymentsCsv(db.payments().all()))
         target
     }
 
@@ -238,6 +248,11 @@ class Repository(
         fun expensesCsv(list: List<ExpenseEntity>): String = buildString {
             appendLine(csv("תאריך", "ספק", "מס׳ מסמך", "קטגוריה", "סכום כולל", "מע״מ תשומות"))
             list.sortedBy { it.date }.forEach { appendLine(csv(it.date, it.supplier, it.docNo, it.category.label, Money.plain(it.gross), Money.plain(it.vat))) }
+        }
+
+        fun paymentsCsv(list: List<PaymentEntity>): String = buildString {
+            appendLine(csv("תאריך", "סוג", "סכום", "הערה"))
+            list.sortedBy { it.date }.forEach { appendLine(csv(it.date, it.kind.label, Money.plain(it.amount), it.note)) }
         }
 
         fun expenseLines(list: List<ExpenseEntity>): List<ExpenseLine> = list.map { it.line() }

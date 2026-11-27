@@ -1,5 +1,6 @@
 package il.microbiz.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -34,6 +35,10 @@ data class BusinessEntity(
     val openingYear: Int,
     /** השנה האחרונה שבה סומן שבוצע תיאום מס. */
     val taxCoordinationYear: Int? = null,
+    /** ההכנסה החודשית שדווחה לביטוח לאומי (בסיס המקדמות). */
+    @ColumnInfo(defaultValue = "0") val btlDeclaredMonthlyIncome: Long = 0,
+    /** המקדמה החודשית לביטוח לאומי, כפי שמופיעה בהודעה מביטוח לאומי. */
+    @ColumnInfo(defaultValue = "0") val btlMonthlyAdvance: Long = 0,
 ) {
     val profile get() = Profile(vatStatus, incomeTrack, btlStatus, hasSalary)
 }
@@ -123,6 +128,21 @@ data class ExpenseEntity(
 ) {
     fun line() = ExpenseLine(date, gross, vat, isEquipment = category == ExpenseCategory.EQUIPMENT)
 }
+
+enum class PaymentKind(val label: String) {
+    BTL("ביטוח לאומי"),
+    TAX_ADVANCE("מקדמת מס הכנסה"),
+}
+
+/** תשלום לרשות: מקדמה לביטוח לאומי או מקדמת מס הכנסה. */
+@Entity(tableName = "payment", indices = [Index("date")])
+data class PaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: PaymentKind,
+    val date: LocalDate,
+    val amount: Long,
+    val note: String = "",
+)
 
 /** סימון "הוגש" לדיווח (מע״מ לתקופה, דיווח מקוצר לשנה וכו׳). */
 @Entity(tableName = "filing")

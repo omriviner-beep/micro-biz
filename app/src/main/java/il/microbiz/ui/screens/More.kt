@@ -35,7 +35,9 @@ import il.microbiz.domain.IncomeTrack
 import il.microbiz.domain.Money
 import il.microbiz.domain.Turnover
 import il.microbiz.domain.VatStatus
+import il.microbiz.AppLock
 import il.microbiz.BackupController
+import il.microbiz.ui.SecuritySection
 import il.microbiz.ui.BackupSection
 import il.microbiz.ui.Banner
 import il.microbiz.ui.Choice
@@ -49,7 +51,7 @@ import il.microbiz.ui.shareFile
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController, backup: BackupController? = null) {
+fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController, backup: BackupController? = null, lock: AppLock? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,6 +71,7 @@ fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController, backup: Bac
             Note("הערכים נאספו בנובמבר 2026 ממקורות שחלקם לא רשמיים. יש לאמת מול רשות המסים וביטוח לאומי.", Warn)
         }
         BackupSection(repo, backup)
+        SecuritySection(lock)
         Section("פרטיות") {
             PRIVACY_POINTS.forEach { Note("• $it") }
         }
@@ -96,6 +99,8 @@ fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) 
     var salary by rememberSaveable { mutableStateOf(b.hasSalary) }
     var salaryAmount by rememberSaveable { mutableStateOf(if (b.monthlySalary > 0) Money.plain(b.monthlySalary) else "") }
     var hours by rememberSaveable { mutableStateOf(b.weeklyHours.takeIf { it > 0 }?.toString() ?: "") }
+    var btlDeclared by rememberSaveable { mutableStateOf(if (b.btlDeclaredMonthlyIncome > 0) Money.plain(b.btlDeclaredMonthlyIncome) else "") }
+    var btlAdvance by rememberSaveable { mutableStateOf(if (b.btlMonthlyAdvance > 0) Money.plain(b.btlMonthlyAdvance) else "") }
     val year = java.time.LocalDate.now().year
     var coordinated by rememberSaveable { mutableStateOf(b.taxCoordinationYear == year) }
     val scope = rememberCoroutineScope()
@@ -116,6 +121,11 @@ fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) 
             if (vat != b.vatStatus) Banner("שינוי מעמד במע״מ משנה את סוגי המסמכים מכאן והלאה. מסמכים קיימים לא משתנים. כדאי לעשות זאת רק אחרי שהשינוי אושר ברשות המסים.")
             Field("שעות עבודה בעסק בשבוע", hours, { hours = it.filter(Char::isDigit) }, number = true)
         }
+        if (btl == BtlStatus.SELF_EMPLOYED) Section("ביטוח לאומי") {
+            Note("מופיעים בהודעת המקדמות מביטוח לאומי או באזור האישי באתר")
+            Field("הכנסה חודשית שדווחה לביטוח לאומי", btlDeclared, { btlDeclared = it }, number = true)
+            Field("מקדמה חודשית", btlAdvance, { btlAdvance = it }, number = true)
+        }
         Section("משכורת ותיאום מס") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("עובד/ת גם כשכיר/ה", Modifier.weight(1f)); Switch(salary, { salary = it })
@@ -135,6 +145,7 @@ fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) 
                             name = name.trim().ifBlank { b.name }, address = address.trim(), phone = phone.trim(), email = email.trim(),
                             vatStatus = vat, incomeTrack = track, btlStatus = btl, hasSalary = salary,
                             monthlySalary = if (salary) Money.parse(salaryAmount) ?: 0 else 0, weeklyHours = hours.toIntOrNull() ?: 0,
+                            btlDeclaredMonthlyIncome = Money.parse(btlDeclared) ?: 0, btlMonthlyAdvance = Money.parse(btlAdvance) ?: 0,
                             taxCoordinationYear = if (salary && coordinated) year else b.taxCoordinationYear?.takeIf { it != year },
                         ),
                     )

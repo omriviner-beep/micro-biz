@@ -2,6 +2,10 @@ package il.microbiz.ui
 
 import il.microbiz.BackupStatus
 import il.microbiz.data.BusinessEntity
+import il.microbiz.data.PaymentEntity
+import il.microbiz.data.PaymentKind
+import il.microbiz.domain.BtlStatus
+import il.microbiz.domain.BtlTracking
 import il.microbiz.data.DocStatus
 import il.microbiz.domain.DocType
 import il.microbiz.domain.Payments
@@ -29,6 +33,7 @@ class Summary(
     val filings: List<FilingEntity>,
     val today: LocalDate = LocalDate.now(),
     val backup: BackupStatus = BackupStatus(null, null, null, false),
+    val payments: List<PaymentEntity> = emptyList(),
 ) {
     val profile = business.profile
     val year = today.year
@@ -63,6 +68,18 @@ class Summary(
     }
     val btlTest = Btl.definitionTest(business.weeklyHours, monthlyBusinessIncome, params)
     val btlEstimate = Btl.nonWorkEstimate(monthlyBusinessIncome, params)
+
+    // מעקב תשלומים
+    val btlPayments = payments.filter { it.kind == PaymentKind.BTL }
+    val btlPaidYtd = btlPayments.filter { it.date.year == year }.sumOf { it.amount }
+    val btlGap: Int? = BtlTracking.gapPercent(monthlyBusinessIncome, business.btlDeclaredMonthlyIncome)
+    // הבדיקה מתחילה מהתשלום הראשון שנרשם השנה, כדי לא לסמן חודשים מלפני תחילת השימוש באפליקציה.
+    val btlMissingMonths: List<Int> = run {
+        val first = btlPayments.filter { it.date.year == year }.minOfOrNull { it.date }
+        if (business.btlMonthlyAdvance <= 0 || first == null) emptyList()
+        else BtlTracking.monthsWithoutPayment(btlPayments.map { it.date }, today, first.withDayOfMonth(1))
+    }
+    val taxAdvancesYtd = payments.filter { it.kind == PaymentKind.TAX_ADVANCE && it.date.year == year }.sumOf { it.amount }
 
     val taxEstimate: IncomeTax.Estimate = IncomeTax.estimate(
         businessTaxable = IncomeTax.businessTaxable(profile, forecast, expensesYtd, params),
@@ -119,6 +136,13 @@ class Summary(
         if (capShare >= 0.8 || forecastShare >= 1.0) {
             val what = if (profile.isLicensed) "תצא/י מהמסלול הזעיר" else "תצטרך/י לעבור לעוסק מורשה"
             add(Task("המחזור מתקרב לתקרה", "${(capShare * 100).toInt()}% מהתקרה. מעבר לתקרה $what", true))
+        }
+        if (profile.btl == BtlStatus.SELF_EMPLOYED && BtlTracking.shouldUpdate(btlGap)) {
+            val dir = if (btlGap!! > 0) "גבוהה" else "נמוכה"
+            add(Task("עדכון הכנסה בביטוח לאומי", "ההכנסה בפועל $dir ב-${kotlin.math.abs(btlGap)}% ממה שדווח. עדכון ימנע חוב או תשלום יתר בסוף השנה", false))
+        }
+        if (btlMissingMonths.isNotEmpty()) {
+            add(Task("מקדמות ביטוח לאומי", "לא נרשם תשלום עבור ${btlMissingMonths.joinToString(", ") { VatPeriod.monthName(it) }}", false))
         }
         if (profile.btl.name == "NOT_MEETING_DEFINITION" && (btlTest.meetsDefinition || btlTest.incomeGap < params.btlFullIncome / 10)) {
             add(Task("מעמד בביטוח לאומי", "ההכנסה מתקרבת לתנאי עובד עצמאי. ייתכן שצריך להודיע לביטוח לאומי", true))
