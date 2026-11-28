@@ -51,6 +51,19 @@ class Repository(
     val expenses = db.expenses().observeAll()
     val filings = db.filings().observeAll()
     val payments = db.payments().observeAll()
+    val yearParams = db.yearParams().observeAll()
+
+    /** פרמטרים לשנה, כולל עדכונים של המשתמש. */
+    suspend fun params(year: Int): YearParams =
+        YearParams.forYear(year, db.yearParams().get(year)?.let { mapOf(year to YearParamsJson.fromJson(it.json)) } ?: emptyMap())
+
+    suspend fun saveParams(p: YearParams) {
+        YearParamsJson.validate(p)?.let { throw AppException(it) }
+        db.yearParams().save(YearParamsEntity(p.year, YearParamsJson.toJson(p)))
+        onDataChanged()
+    }
+
+    suspend fun resetParams(year: Int) { db.yearParams().delete(year); onDataChanged() }
 
     fun document(id: Long) = db.documents().observe(id)
     fun creditsFor(id: Long) = db.documents().observeCreditsFor(id)
@@ -76,7 +89,7 @@ class Repository(
         val business = db.business().get() ?: throw AppException("לא הוגדרו פרטי העסק")
         val profile = business.profile
         if (draft.type !in profile.issuableTypes) throw AppException("${draft.type.label} לא זמינה ל${profile.vat.label}")
-        val params = YearParams.forYear(draft.date.year)
+        val params = params(draft.date.year)
         val net = draft.net!!
         val vat = if (draft.type.hasVat) Vat.onNet(net, params.vatRate) else 0L
         val needsAllocation = Allocation.isRequired(profile, draft.type, draft.clientIsBusiness, net, draft.date, params)

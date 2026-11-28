@@ -79,10 +79,16 @@ data class YearParams(
             taxBracketsVerified = false,
         )
 
-        private val all = mapOf(2026 to Y2026)
+        private val builtIn = mapOf(2026 to Y2026)
 
-        /** שנה שאין לה עדיין פרמטרים מקבלת את השנה האחרונה הידועה, והמסכים מציגים אזהרה. */
-        fun forYear(year: Int): YearParams = all[year] ?: all.maxBy { it.key }.value.copy(year = year)
-        fun isKnown(year: Int) = all.containsKey(year)
+        /**
+         * פרמטרים לשנה: קודם מה שהמשתמש עדכן, אחר כך הערכים המובנים, ולשנה לא מוכרת
+         * הערכים של השנה האחרונה הידועה (והמסכים מציגים אזהרה).
+         */
+        fun forYear(year: Int, overrides: Map<Int, YearParams> = emptyMap()): YearParams =
+            overrides[year] ?: builtIn[year] ?: (overrides + builtIn).maxBy { it.key }.value.copy(year = year)
+
+        fun isKnown(year: Int, overrides: Map<Int, YearParams> = emptyMap()) = overrides.containsKey(year) || builtIn.containsKey(year)
+        fun isBuiltIn(year: Int) = builtIn.containsKey(year)
     }
 }

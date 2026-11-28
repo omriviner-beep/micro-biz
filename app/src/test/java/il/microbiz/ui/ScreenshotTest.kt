@@ -137,6 +137,19 @@ class ScreenshotTest {
         shot("12-btl-tracking")
     }
 
+    @Test fun params_screen() {
+        val repo = seed()
+        compose.setContent { AppRoot(repo) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("משימות").fetchSemanticsNodes().isNotEmpty() }
+        tab("עוד")
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("עדכון פרמטרים"))
+        compose.onNodeWithText("עדכון פרמטרים").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("מדרגות מס הכנסה (חודשיות)").fetchSemanticsNodes().isNotEmpty() }
+        shot("14-params")
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("המדרגות אומתו מול רשות המסים"))
+        shot("15-params-brackets")
+    }
+
     @Test fun lock_screen() {
         compose.setContent { MicroBizTheme { LockScreen(onUnlock = {}) } }
         shot("13-lock")
@@ -165,6 +178,28 @@ class ScreenshotTest {
         shot("0-onboarding-2-profile")
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("שעות עבודה בעסק בשבוע (ממוצע)"))
         shot("0-onboarding-2-profile-b")
+    }
+
+    /** דוחות ה-PDF לרואה החשבון, כתמונות. בודק גם שעימוד לכמה עמודים עובד. */
+    @Test fun report_pdfs() {
+        val repo = seed()
+        val summary = runBlocking {
+            Summary(repo.business.first()!!, repo.documents.first(), repo.expenses.first(), repo.filings.first(), payments = repo.payments.first())
+        }
+        val client = runBlocking { repo.clients.first() }.first { it.name == "דנה לוי" }
+        val reports = mapOf(
+            "r-vat" to il.microbiz.pdf.Reports.vat(summary, il.microbiz.domain.VatPeriod.forDate(LocalDate.now())),
+            "r-journal" to il.microbiz.pdf.Reports.journal(summary),
+            "r-client" to il.microbiz.pdf.Reports.client(summary, client),
+            "r-annual" to il.microbiz.pdf.Reports.annual(summary),
+        )
+        val counts = reports.mapValues { (name, r) ->
+            val pages = il.microbiz.pdf.ReportPdf.toBitmaps(r, 1.5f)
+            pages.forEachIndexed { i, bmp -> File(out, "$name-${i + 1}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            pages.size
+        }
+        println("PAGES $counts")
+        org.junit.Assert.assertTrue("ספר תקבולים עם עשרות מסמכים נפרש על כמה עמודים", counts["r-journal"]!! >= 2)
     }
 
     /** ה-PDF עצמו: אותו קוד ציור, על תמונה במקום על דף PDF. */

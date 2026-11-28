@@ -110,8 +110,8 @@ interface FilingDao {
 }
 
 @Database(
-    entities = [BusinessEntity::class, SequenceEntity::class, ClientEntity::class, DocumentEntity::class, ExpenseEntity::class, FilingEntity::class, PaymentEntity::class],
-    version = 3,
+    entities = [BusinessEntity::class, SequenceEntity::class, ClientEntity::class, DocumentEntity::class, ExpenseEntity::class, FilingEntity::class, PaymentEntity::class, YearParamsEntity::class],
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -123,6 +123,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun expenses(): ExpenseDao
     abstract fun filings(): FilingDao
     abstract fun payments(): PaymentDao
+    abstract fun yearParams(): YearParamsDao
 
     companion object {
         const val NAME = "microbiz.db"
@@ -156,7 +157,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_payment_date` ON `payment` (`date`)")
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        /** גרסה 4: פרמטרים שנתיים שהמשתמש עדכן (תקרה, מע״מ, מדרגות וכו׳). */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `year_params` (`year` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`year`))")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 
         private val triggers = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) = IMMUTABILITY_TRIGGERS.forEach(db::execSQL)

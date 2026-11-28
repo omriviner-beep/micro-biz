@@ -46,6 +46,8 @@ import il.microbiz.ui.Teal
 import il.microbiz.ui.Warn
 import il.microbiz.ui.he
 import il.microbiz.ui.shareFile
+import il.microbiz.pdf.ReportPdf
+import il.microbiz.pdf.Reports
 import kotlinx.coroutines.launch
 
 private const val TAX_PORTAL = "https://www.gov.il/he/departments/israel_tax_authority/govil-landing-page"
@@ -96,6 +98,9 @@ fun ReportsScreen(repo: Repository, s: Summary) {
             Button(enabled = !open || filed, onClick = { scope.launch { repo.setFiled(period.key, !filed, r.payable) } }) {
                 Text(if (filed) "✓ הוגש ושולם (לחץ לביטול)" else "סמן כהוגש ושולם")
             }
+            OutlinedButton(onClick = {
+                scope.launch { shareFile(context, ReportPdf.export(context.cacheDir, "vat-${period.key}", Reports.vat(s, period)), "application/pdf", subject = "דוח מע״מ ${period.label}") }
+            }) { Text("דוח מע״מ לתקופה (PDF)") }
         }
 
         // R5: הצהרת עוסק פטור
@@ -154,8 +159,16 @@ fun ReportsScreen(repo: Repository, s: Summary) {
 
         // R1 + R8: ייצוא
         Section("ייצוא") {
+            Button(onClick = {
+                scope.launch { shareFile(context, ReportPdf.export(context.cacheDir, "annual-${s.year}", Reports.annual(s)), "application/pdf", subject = "סיכום שנתי ${s.year}") }
+            }, modifier = Modifier.fillMaxWidth()) { Text("סיכום שנתי לרואה חשבון (PDF)") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { scope.launch { shareFile(context, repo.exportJournalCsv(), "text/csv", subject = "ספר תקבולים") } }) { Text("ספר תקבולים (CSV)") }
+                OutlinedButton(onClick = {
+                    scope.launch { shareFile(context, ReportPdf.export(context.cacheDir, "journal-${s.year}", Reports.journal(s)), "application/pdf", subject = "ספר תקבולים ${s.year}") }
+                }) { Text("ספר תקבולים (PDF)") }
+                OutlinedButton(onClick = { scope.launch { shareFile(context, repo.exportJournalCsv(), "text/csv", subject = "ספר תקבולים") } }) { Text("CSV") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { scope.launch { shareFile(context, repo.exportZip(), "application/zip", subject = "גיבוי Micro-Biz") } }) { Text("חבילה לרו״ח (ZIP)") }
             }
             Note("ה-ZIP כולל את מסד הנתונים, כל קובצי ה-PDF, ספר תקבולים, הוצאות וטביעות SHA-256. הוא משמש גם כגיבוי.")

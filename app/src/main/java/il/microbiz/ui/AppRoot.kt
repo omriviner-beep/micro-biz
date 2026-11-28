@@ -33,9 +33,12 @@ import il.microbiz.ui.screens.HomeScreen
 import il.microbiz.ui.screens.MoreScreen
 import il.microbiz.ui.screens.NewDocumentScreen
 import il.microbiz.ui.screens.OnboardingScreen
+import il.microbiz.ui.screens.ParamsScreen
 import il.microbiz.ui.screens.ReportsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import il.microbiz.data.YearParamsJson
 import kotlinx.coroutines.flow.flowOf
 import il.microbiz.AppLock
 import il.microbiz.BackupController
@@ -64,8 +67,9 @@ fun AppRoot(repo: Repository, backup: BackupController? = null, lock: AppLock? =
             val backupFlow = backup?.status ?: flowOf(BackupStatus(null, null, null, false))
             val records = combine(repo.business, repo.documents, repo.expenses) { b, d, e -> Triple(b, d, e) }
             val extras = combine(repo.filings, repo.payments, backupFlow) { f, p, bs -> Triple(f, p, bs) }
-            combine(records, extras) { (b, d, e), (f, p, bs) ->
-                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f, backup = bs, payments = p))
+            val overrides = repo.yearParams.map { list -> list.associate { it.year to YearParamsJson.fromJson(it.json) } }
+            combine(records, extras, overrides) { (b, d, e), (f, p, bs), o ->
+                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f, backup = bs, payments = p, paramOverrides = o))
             }.flowOn(Dispatchers.Default).collect { value = it }
         }
     }
@@ -109,6 +113,7 @@ private fun Main(repo: Repository, summary: Summary, backup: BackupController?, 
                 DocumentScreen(repo, summary, it.arguments!!.getLong("id"), nav)
             }
             composable("clients") { ClientsScreen(repo, summary, clients, nav) }
+            composable("params") { ParamsScreen(repo, summary, nav) }
             composable("business") { BusinessScreen(repo, summary.business, nav) }
         }
     }

@@ -50,6 +50,8 @@ import il.microbiz.ui.Section
 import il.microbiz.ui.Summary
 import il.microbiz.ui.Warn
 import il.microbiz.ui.shareFile
+import il.microbiz.pdf.ReportPdf
+import il.microbiz.pdf.Reports
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,7 +72,9 @@ fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController, backup: Bac
             KeyValue("סף מספר הקצאה היום", s.params.allocationThresholdOn(s.today)?.let { Money.format(it, false) } ?: "-")
             KeyValue("מקדמת ביטוח לאומי מינ׳ / מקס׳", "${Money.format(s.params.btlMinMonthlyAdvance, false)} / ${Money.format(s.params.btlMaxMonthlyAdvance, false)}")
             KeyValue("תנאי עובד עצמאי (הכנסה)", "${Money.format(s.params.btlFullIncome, false)} או ${s.params.btlPartialHours} ש׳ + ${Money.format(s.params.btlPartialIncome, false)}")
-            Note("הערכים נאספו בנובמבר 2026 ממקורות שחלקם לא רשמיים. יש לאמת מול רשות המסים וביטוח לאומי.", Warn)
+            if (s.paramOverrides.containsKey(s.year)) Note("הערכים עודכנו על ידך", il.microbiz.ui.Good)
+            else Note("הערכים נאספו בנובמבר 2026 ממקורות שחלקם לא רשמיים. יש לאמת מול רשות המסים וביטוח לאומי.", Warn)
+            OutlinedButton(onClick = { nav.navigate("params") }) { Text("עדכון פרמטרים") }
         }
         BackupSection(repo, backup)
         SecuritySection(lock)
@@ -176,6 +180,12 @@ fun ClientsScreen(repo: Repository, s: Summary, clients: List<ClientEntity>, nav
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("הלקוח עוסק", Modifier.weight(1f)); Switch(business, { business = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("קרוב משפחה", Modifier.weight(1f)); Switch(relative, { relative = it }) }
                 Note("עריכה כאן לא משנה מסמכים שכבר הופקו.")
+                if (c.id != 0L) {
+                    val ctx = LocalContext.current
+                    OutlinedButton(onClick = {
+                        scope.launch { shareFile(ctx, ReportPdf.export(ctx.cacheDir, "client-${c.id}-${s.year}", Reports.client(s, c)), "application/pdf", subject = "כרטסת ${c.name}") }
+                    }) { Text("כרטסת לקוח ${s.year} (PDF)") }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = name.isNotBlank(), onClick = {
                         scope.launch { repo.saveClient(c.copy(name = name.trim(), taxId = taxId, phone = phone.trim(), email = email.trim(), isBusiness = business, isRelative = relative)); editing = null }

@@ -34,10 +34,13 @@ class Summary(
     val today: LocalDate = LocalDate.now(),
     val backup: BackupStatus = BackupStatus(null, null, null, false),
     val payments: List<PaymentEntity> = emptyList(),
+    val paramOverrides: Map<Int, YearParams> = emptyMap(),
 ) {
     val profile = business.profile
     val year = today.year
-    val params = YearParams.forYear(year)
+    val params = YearParams.forYear(year, paramOverrides)
+    val paramsKnown = YearParams.isKnown(year, paramOverrides)
+    val nextYearKnown = YearParams.isKnown(year + 1, paramOverrides)
     private val lines = docs.map { it.line() }
     private val expenseLines = expenses.map { it.line() }
     private val opening = if (business.openingYear == year) business.openingTurnover else 0
@@ -129,6 +132,8 @@ class Summary(
             backup.dirty && backup.lastAt != null && System.currentTimeMillis() - backup.lastAt > 3 * 86_400_000L ->
                 add(Task("לא בוצע גיבוי ${(System.currentTimeMillis() - backup.lastAt) / 86_400_000L} ימים", "פתח/י את \"עוד › גיבוי\" ולחץ/י \"גבה עכשיו\"", true))
         }
+        if (!paramsKnown) add(Task("פרמטרים לשנת $year חסרים", "האפליקציה משתמשת בערכים של שנה קודמת (תקרה, מע״מ, מדרגות). אפשר לעדכן ב\"עוד › פרמטרים\"", true))
+        else if (today.monthValue == 12 && !nextYearKnown) add(Task("הכנת פרמטרים לשנת ${year + 1}", "כשהערכים החדשים יפורסמו, אפשר לעדכן אותם ב\"עוד › פרמטרים\"", false))
         pendingAllocations.forEach { add(Task("מספר הקצאה ל-${it.displayNumber}", it.clientName, true)) }
         openInvoices.filter { ChronoUnit.DAYS.between(it.first.date, today) > 30 }.forEach { (inv, left) ->
             add(Task("חשבונית ${inv.displayNumber} לא שולמה", "${inv.clientName} · יתרה ${Money.format(left, false)} · ${ChronoUnit.DAYS.between(inv.date, today)} ימים", false))
