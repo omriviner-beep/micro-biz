@@ -42,6 +42,8 @@ import il.microbiz.ui.Choice
 import il.microbiz.ui.Field
 import il.microbiz.ui.Good
 import il.microbiz.ui.Note
+import il.microbiz.ui.ProfileQuestions
+import il.microbiz.ui.ProfileSummary
 import il.microbiz.ui.Section
 import il.microbiz.ui.Warn
 import kotlinx.coroutines.launch
@@ -90,26 +92,12 @@ fun OnboardingScreen(repo: Repository, backup: BackupController? = null) {
                     Field("מייל", email, { email = it })
                 }
                 1 -> {
-                    Section("מול מע״מ") { Choice(VatStatus.entries, vat, { it.label }) { vat = it } }
-                    Section("מול מס הכנסה") { Choice(IncomeTrack.entries, track, { it.label }) { track = it } }
-                    Section("מול ביטוח לאומי") {
-                        Choice(BtlStatus.entries, btl, { it.label }) { btl = it }
-                        Note("עובד עצמאי: 20 שעות בשבוע, או הכנסה של ₪6,885 בחודש, או 12 שעות והכנסה של ₪2,065 (2026)")
-                        Field("שעות עבודה בעסק בשבוע (ממוצע)", hours, { hours = it.filter(Char::isDigit) }, number = true)
-                    }
+                    ProfileQuestions(track, { track = it }, vat, { vat = it }, btl, { btl = it }, hours, { hours = it })
                     Section("משכורת") {
                         Choice(listOf(true, false), salary, { if (it) "עובד/ת גם כשכיר/ה" else "לא שכיר/ה" }) { salary = it }
                         if (salary) Field("משכורת ברוטו לחודש (להערכת המס)", salaryAmount, { salaryAmount = it }, number = true)
                     }
-                    val p = Profile(vat, track, btl, salary)
-                    Banner(
-                        buildString {
-                            append(if (p.isLicensed) "חשבוניות מס · מע״מ דו-חודשי עד ה-15" else "קבלות בלבד · הצהרת מע״מ עד 31.1")
-                            append(if (p.isMicro) " · דיווח מקוצר עד 31.3" else " · דוח שנתי מלא")
-                            if (p.needsTaxCoordination) append(" · תיאום מס בכל ינואר")
-                        },
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
+                    ProfileSummary(Profile(vat, track, btl, salary))
                 }
                 2 -> Section("בדיקת זכאות לעסק זעיר") {
                     questions.forEachIndexed { i, q ->

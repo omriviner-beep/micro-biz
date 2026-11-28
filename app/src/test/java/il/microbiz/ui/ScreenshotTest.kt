@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollAction
@@ -157,6 +158,13 @@ class ScreenshotTest {
         compose.setContent { AppRoot(repo) }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("ברוך הבא ל-Micro-Biz").fetchSemanticsNodes().isNotEmpty() }
         shot("0-onboarding-1")
+        compose.onNodeWithText("שם העסק כפי שיופיע במסמכים").performTextInput("סטודיו לדוגמה")
+        compose.onNodeWithText("מספר עוסק (ת״ז)").performTextInput("301234567")
+        compose.onNodeWithText("המשך").performClick()
+        compose.waitForIdle()
+        shot("0-onboarding-2-profile")
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("שעות עבודה בעסק בשבוע (ממוצע)"))
+        shot("0-onboarding-2-profile-b")
     }
 
     /** ה-PDF עצמו: אותו קוד ציור, על תמונה במקום על דף PDF. */

@@ -44,6 +44,8 @@ import il.microbiz.ui.Choice
 import il.microbiz.ui.Field
 import il.microbiz.ui.KeyValue
 import il.microbiz.ui.Note
+import il.microbiz.ui.ProfileQuestions
+import il.microbiz.ui.ProfileSummary
 import il.microbiz.ui.Section
 import il.microbiz.ui.Summary
 import il.microbiz.ui.Warn
@@ -114,14 +116,9 @@ fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) 
             Field("טלפון", phone, { phone = it })
             Field("מייל", email, { email = it })
         }
-        Section("מעמד") {
-            Choice(VatStatus.entries, vat, { it.label }) { vat = it }
-            Choice(IncomeTrack.entries, track, { it.label }) { track = it }
-            Choice(BtlStatus.entries, btl, { it.label }) { btl = it }
-            if (vat != b.vatStatus) Banner("שינוי מעמד במע״מ משנה את סוגי המסמכים מכאן והלאה. מסמכים קיימים לא משתנים. כדאי לעשות זאת רק אחרי שהשינוי אושר ברשות המסים.")
-            Field("שעות עבודה בעסק בשבוע", hours, { hours = it.filter(Char::isDigit) }, number = true)
-        }
-        if (btl == BtlStatus.SELF_EMPLOYED) Section("ביטוח לאומי") {
+        ProfileQuestions(track, { track = it }, vat, { vat = it }, btl, { btl = it }, hours, { hours = it }, vatChangeWarning = vat != b.vatStatus)
+        ProfileSummary(il.microbiz.domain.Profile(vat, track, btl, salary))
+        if (btl == BtlStatus.SELF_EMPLOYED) Section("מקדמות ביטוח לאומי") {
             Note("מופיעים בהודעת המקדמות מביטוח לאומי או באזור האישי באתר")
             Field("הכנסה חודשית שדווחה לביטוח לאומי", btlDeclared, { btlDeclared = it }, number = true)
             Field("מקדמה חודשית", btlAdvance, { btlAdvance = it }, number = true)
