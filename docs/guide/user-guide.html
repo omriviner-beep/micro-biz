@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <title>Micro-Biz – מדריך למשתמש</title>
 <style>
-@font-face{font-family:Heebo;font-weight:400;src:url(fonts/heebo-hebrew-400-normal.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
-@font-face{font-family:Heebo;font-weight:400;src:url(fonts/heebo-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2190-21FF,U+2212}
-@font-face{font-family:Heebo;font-weight:700;src:url(fonts/heebo-hebrew-700-normal.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
-@font-face{font-family:Heebo;font-weight:700;src:url(fonts/heebo-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2190-21FF,U+2212}
-@font-face{font-family:Heebo;font-weight:800;src:url(fonts/heebo-hebrew-800-normal.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
-@font-face{font-family:Heebo;font-weight:800;src:url(fonts/heebo-latin-800-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F,U+2190-21FF,U+2212}
-@page{size:A4;margin:16mm 15mm 18mm}
+/* גופן אחד שמכיל עברית, לטינית וסימני פיסוק: כך משפט עברי נכתב ל-PDF כרצף אחד, בסדר לוגי, וניתן לחיפוש */
+@font-face{font-family:Heebo;font-weight:400;src:url(fonts/heebo-400.woff2) format("woff2")}
+@font-face{font-family:Heebo;font-weight:700;src:url(fonts/heebo-700.woff2) format("woff2")}
+@font-face{font-family:Heebo;font-weight:800;src:url(fonts/heebo-800.woff2) format("woff2")}
+@page{size:A4;margin:16mm 15mm 18mm;
+  @bottom-right{content:"Micro-Biz · מדריך למשתמש";font-family:Heebo;font-size:8pt;color:#5a6a72}
+  @bottom-left{content:counter(page) " / " counter(pages);font-family:Heebo;font-size:8pt;color:#5a6a72}}
+@page:first{@bottom-right{content:none}@bottom-left{content:none}}
 :root{--ink:#13242e;--mute:#4d5f68;--acc:#d6127e;--sea:#e3f1f6;--line:#d9dccd;--warn:#fde4f0;--good:#e4f3e4}
 *{box-sizing:border-box}
 body{font-family:Heebo,"DejaVu Sans",sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.55;margin:0}
@@ -61,7 +62,7 @@ th{background:#eef3f5;font-weight:700}
       <li>כל הנתונים נשמרים בטלפון שלך בלבד</li>
     </ul>
   </div>
-  <div class="meta">גרסה 1.4 · נובמבר 2026<br>המדריך מתאר את האפליקציה ואינו ייעוץ מס. בכל שאלה על החובות שלך, כדאי להתייעץ עם רואה חשבון.</div>
+  <div class="meta">גרסה 1.4.1 · נובמבר 2026<br>המדריך מתאר את האפליקציה ואינו ייעוץ מס. בכל שאלה על החובות שלך, כדאי להתייעץ עם רואה חשבון.</div>
 </section>
 
 <section class="chapter">
