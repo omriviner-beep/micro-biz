@@ -1,5 +1,7 @@
 package il.microbiz.domain
 
+import java.time.LocalDate
+
 /** מעמד מול מע״מ. */
 enum class VatStatus(val label: String) {
     EXEMPT("עוסק פטור"),
@@ -54,17 +56,36 @@ data class Profile(
     /** עוסק מורשה מתקן בחשבונית זיכוי. עוסק פטור מבטל קבלה עם סיבה. */
     val correctsWithCreditNote get() = isLicensed
 
-    /** האם מסמך מסוג זה נכנס למחזור העסקאות. */
-    fun countsAsTurnover(type: DocType): Boolean = when (type) {
-        DocType.TAX_INVOICE, DocType.TAX_INVOICE_RECEIPT, DocType.CREDIT_NOTE -> isLicensed
-        // לעוסק מורשה קבלה רק מתעדת תשלום על חשבונית קיימת. לעוסק פטור היא המסמך היחיד.
-        DocType.RECEIPT -> !isLicensed
+    /** האם מסמך מסוג זה נכנס למחזור העסקאות (לפי המעמד הנוכחי). */
+    fun countsAsTurnover(type: DocType): Boolean = countsAsTurnover(type, vat)
+
+    companion object Rules {
+        /**
+         * האם מסמך נכנס למחזור, לפי המעמד במע״מ בתאריך שבו הופק.
+         * לעוסק מורשה קבלה רק מתעדת תשלום על חשבונית קיימת. לעוסק פטור היא המסמך היחיד.
+         */
+        fun countsAsTurnover(type: DocType, vatAtDate: VatStatus): Boolean = when (type) {
+            DocType.TAX_INVOICE, DocType.TAX_INVOICE_RECEIPT, DocType.CREDIT_NOTE -> vatAtDate == VatStatus.LICENSED
+            DocType.RECEIPT -> vatAtDate == VatStatus.EXEMPT
+        }
+
+        val DEFAULT = Profile(VatStatus.LICENSED, IncomeTrack.MICRO, BtlStatus.SELF_EMPLOYED, hasSalary = true)
     }
 
     /** מסלול זעיר עם משכורת מחייב תיאום מס, אחרת צריך דוח שנתי מלא. */
     val needsTaxCoordination get() = isMicro && hasSalary
 
-    companion object {
-        val DEFAULT = Profile(VatStatus.LICENSED, IncomeTrack.MICRO, BtlStatus.SELF_EMPLOYED, hasSalary = true)
-    }
+}
+
+/**
+ * היסטוריית המעמד במע״מ. כשעוסק פטור עובר את התקרה ועובר לעוסק מורשה באמצע שנה,
+ * מסמכים שהופקו לפני המעבר נספרים לפי המעמד הקודם.
+ */
+data class VatHistory(val changes: List<Pair<LocalDate, VatStatus>>, val current: VatStatus) {
+    private val sorted = changes.sortedBy { it.first }
+    fun statusOn(date: LocalDate): VatStatus =
+        if (sorted.isEmpty()) current
+        else sorted.lastOrNull { !it.first.isAfter(date) }?.second ?: sorted.first().second
+    /** תאריך המעבר האחרון, או null אם לא היה מעבר. */
+    val lastChange: LocalDate? get() = sorted.drop(1).lastOrNull()?.first
 }

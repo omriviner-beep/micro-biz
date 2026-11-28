@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS `business` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `taxId` TEXT NOT NULL, `address` TEXT NOT NULL, `phone` TEXT NOT NULL, `email` TEXT NOT NULL, `vatStatus` TEXT NOT NULL, `incomeTrack` TEXT NOT NULL, `btlStatus` TEXT NOT NULL, `hasSalary` INTEGER NOT NULL, `monthlySalary` INTEGER NOT NULL, `weeklyHours` INTEGER NOT NULL, `openingTurnover` INTEGER NOT NULL, `openingYear` INTEGER NOT NULL, `taxCoordinationYear` INTEGER, `btlDeclaredMonthlyIncome` INTEGER NOT NULL DEFAULT 0, `btlMonthlyAdvance` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`));
+CREATE TABLE IF NOT EXISTS `sequence` (`type` TEXT NOT NULL, `next` INTEGER NOT NULL, PRIMARY KEY(`type`));
+CREATE TABLE IF NOT EXISTS `client` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `taxId` TEXT NOT NULL, `phone` TEXT NOT NULL, `email` TEXT NOT NULL, `isBusiness` INTEGER NOT NULL, `isRelative` INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS `document` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `number` INTEGER NOT NULL, `date` INTEGER NOT NULL, `clientId` INTEGER, `clientName` TEXT NOT NULL, `clientTaxId` TEXT NOT NULL, `clientIsBusiness` INTEGER NOT NULL, `description` TEXT NOT NULL, `net` INTEGER NOT NULL, `vat` INTEGER NOT NULL, `vatRateBp` INTEGER NOT NULL, `paymentMethod` TEXT, `reference` TEXT NOT NULL, `withholding` INTEGER NOT NULL, `creditForId` INTEGER, `paysForId` INTEGER, `allocationRequired` INTEGER NOT NULL, `allocationNo` TEXT, `status` TEXT NOT NULL, `cancelReason` TEXT, `pdfPath` TEXT, `sha256` TEXT, `createdAt` INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS `expense` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` INTEGER NOT NULL, `supplier` TEXT NOT NULL, `docNo` TEXT NOT NULL, `gross` INTEGER NOT NULL, `vat` INTEGER NOT NULL, `category` TEXT NOT NULL, `imagePath` TEXT);
+CREATE TABLE IF NOT EXISTS `filing` (`key` TEXT NOT NULL, `filedAt` INTEGER NOT NULL, `amount` INTEGER, PRIMARY KEY(`key`));
+CREATE TABLE IF NOT EXISTS `payment` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `date` INTEGER NOT NULL, `amount` INTEGER NOT NULL, `note` TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS `year_params` (`year` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`year`));
+CREATE INDEX IF NOT EXISTS `index_client_name` ON `client` (`name`);
+CREATE UNIQUE INDEX IF NOT EXISTS `index_document_type_number` ON `document` (`type`, `number`);
+CREATE INDEX IF NOT EXISTS `index_document_date` ON `document` (`date`);
+CREATE INDEX IF NOT EXISTS `index_document_clientId` ON `document` (`clientId`);
+CREATE INDEX IF NOT EXISTS `index_expense_date` ON `expense` (`date`);
+CREATE INDEX IF NOT EXISTS `index_payment_date` ON `payment` (`date`);

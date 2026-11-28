@@ -64,6 +64,19 @@ fun MoreScreen(repo: Repository, s: Summary, nav: NavHostController, backup: Bac
             Link("פרטי העסק ומעמד") { nav.navigate("business") }
             HorizontalDivider()
             Link("לקוחות") { nav.navigate("clients") }
+            HorizontalDivider()
+            Link("מדריך למשתמש (PDF)") {
+                // המדריך ארוז באפליקציה. מעתיקים אותו לתיקייה זמנית כדי לפתוח באפליקציית PDF.
+                scope.launch {
+                    val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        java.io.File(context.cacheDir, "exports/micro-biz-user-guide.pdf").also { out ->
+                            out.parentFile?.mkdirs()
+                            context.assets.open("user-guide.pdf").use { input -> out.outputStream().use { input.copyTo(it) } }
+                        }
+                    }
+                    shareFile(context, f, "application/pdf", view = true)
+                }
+            }
         }
         Section("פרמטרים לשנת ${s.year}") {
             KeyValue("תקרת מחזור", Money.format(s.params.turnoverCap, false))
@@ -94,7 +107,7 @@ private fun Link(text: String, onClick: () -> Unit) =
     Text(text, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold)
 
 @Composable
-fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) {
+fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController, s: Summary? = null) {
     var name by rememberSaveable { mutableStateOf(b.name) }
     var address by rememberSaveable { mutableStateOf(b.address) }
     var phone by rememberSaveable { mutableStateOf(b.phone) }
@@ -107,6 +120,9 @@ fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) 
     var hours by rememberSaveable { mutableStateOf(b.weeklyHours.takeIf { it > 0 }?.toString() ?: "") }
     var btlDeclared by rememberSaveable { mutableStateOf(if (b.btlDeclaredMonthlyIncome > 0) Money.plain(b.btlDeclaredMonthlyIncome) else "") }
     var btlAdvance by rememberSaveable { mutableStateOf(if (b.btlMonthlyAdvance > 0) Money.plain(b.btlMonthlyAdvance) else "") }
+    var switchFrom by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var switchFirstNo by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
     val year = java.time.LocalDate.now().year
     var coordinated by rememberSaveable { mutableStateOf(b.taxCoordinationYear == year) }
     val scope = rememberCoroutineScope()
@@ -121,6 +137,19 @@ fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) 
             Field("מייל", email, { email = it })
         }
         ProfileQuestions(track, { track = it }, vat, { vat = it }, btl, { btl = it }, hours, { hours = it }, vatChangeWarning = vat != b.vatStatus)
+        if (vat != b.vatStatus) Section("מעבר ל${vat.label}") {
+            Note("מסמכים שהופקו לפני תאריך המעבר נשארים כמו שהם ונספרים לפי המעמד הקודם. מכאן והלאה יופקו ${if (vat == VatStatus.LICENSED) "חשבוניות מס" else "קבלות"}.")
+            il.microbiz.ui.DateField("המעבר בתוקף מ", switchFrom, { switchFrom = it })
+            val mainType = b.copy(vatStatus = vat).profile.issuableTypes.first()
+            Field("מספר ה${mainType.label} הראשונה (אם כבר הוצאת בפנקס)", switchFirstNo, { switchFirstNo = it.filter(Char::isDigit) }, number = true)
+        }
+        s?.vatHistory?.changes?.takeIf { it.size > 1 }?.let { changes ->
+            Section("היסטוריית מעמד במע״מ") {
+                changes.sortedBy { it.first }.forEachIndexed { i, (from, st) ->
+                    KeyValue(if (i == 0) "מעמד מקורי" else "מ-${from.format(il.microbiz.ui.dateFmt)}", st.label)
+                }
+            }
+        }
         ProfileSummary(il.microbiz.domain.Profile(vat, track, btl, salary))
         if (btl == BtlStatus.SELF_EMPLOYED) Section("מקדמות ביטוח לאומי") {
             Note("מופיעים בהודעת המקדמות מביטוח לאומי או באזור האישי באתר")
@@ -138,9 +167,13 @@ fun BusinessScreen(repo: Repository, b: BusinessEntity, nav: NavHostController) 
                 }
             }
         }
+        error?.let { Banner(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 scope.launch {
+                    try {
+                        if (vat != b.vatStatus) repo.changeVatStatus(vat, switchFrom, switchFirstNo.toLongOrNull())
+                    } catch (e: il.microbiz.data.AppException) { error = e.message; return@launch }
                     repo.saveBusiness(
                         b.copy(
                             name = name.trim().ifBlank { b.name }, address = address.trim(), phone = phone.trim(), email = email.trim(),
@@ -194,7 +227,7 @@ fun ClientsScreen(repo: Repository, s: Summary, clients: List<ClientEntity>, nav
                 }
             }
         }
-        val yearDocs = s.docs.filter { it.date.year == s.year && s.profile.countsAsTurnover(it.type) && it.status.name == "ISSUED" }
+        val yearDocs = s.docs.filter { it.date.year == s.year && s.counts(it) }
         clients.forEach { c ->
             val income = yearDocs.filter { it.clientId == c.id }.sumOf { if (it.type.name == "CREDIT_NOTE") -it.net else it.net }
             val share = Turnover.capShare(income, s.ytd.coerceAtLeast(1))

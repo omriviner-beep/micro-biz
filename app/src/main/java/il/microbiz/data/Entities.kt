@@ -144,6 +144,14 @@ data class PaymentEntity(
     val note: String = "",
 )
 
+/** שינוי מעמד במע״מ החל מתאריך. השורה הראשונה היא המעמד המקורי. */
+@Entity(tableName = "vat_status")
+data class VatStatusEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromDate: LocalDate,
+    val status: VatStatus,
+)
+
 /** סימון "הוגש" לדיווח (מע״מ לתקופה, דיווח מקוצר לשנה וכו׳). */
 @Entity(tableName = "filing")
 data class FilingEntity(

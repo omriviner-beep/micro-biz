@@ -9,6 +9,7 @@ import il.microbiz.domain.Money
 import il.microbiz.domain.PaymentMethod
 import il.microbiz.domain.Payments
 import il.microbiz.domain.Vat
+import il.microbiz.domain.VatStatus
 import il.microbiz.domain.YearParams
 import il.microbiz.pdf.DocumentPdf
 import il.microbiz.pdf.PdfWriter
@@ -52,6 +53,29 @@ class Repository(
     val filings = db.filings().observeAll()
     val payments = db.payments().observeAll()
     val yearParams = db.yearParams().observeAll()
+    val vatHistory = db.vatStatus().observeAll()
+
+    /**
+     * מעבר בין עוסק פטור לעוסק מורשה מתאריך מסוים. מסמכים קודמים לא משתנים ונספרים לפי המעמד הקודם.
+     * [firstNumber] הוא מספר המסמך הראשון מהסוג החדש (אם כבר הוצאו כאלה בפנקס).
+     */
+    suspend fun changeVatStatus(newStatus: VatStatus, from: LocalDate, firstNumber: Long? = null, today: LocalDate = LocalDate.now()) = withContext(Dispatchers.IO) {
+        val b = db.business().get() ?: throw AppException("לא הוגדרו פרטי העסק")
+        if (newStatus == b.vatStatus) throw AppException("זה כבר המעמד הנוכחי")
+        if (from.isAfter(today)) throw AppException("תאריך המעבר לא יכול להיות עתידי")
+        val lastDoc = db.documents().all().maxOfOrNull { it.date }
+        if (lastDoc != null && from.isBefore(lastDoc)) throw AppException("תאריך המעבר מוקדם מהמסמך האחרון (${lastDoc}). מסמכים שהופקו לא משתנים")
+        db.withTransaction {
+            if (db.vatStatus().all().isEmpty()) db.vatStatus().insert(VatStatusEntity(fromDate = LocalDate.of(2000, 1, 1), status = b.vatStatus))
+            db.vatStatus().insert(VatStatusEntity(fromDate = from, status = newStatus))
+            db.business().save(b.copy(vatStatus = newStatus))
+            val main = b.copy(vatStatus = newStatus).profile.issuableTypes.first()
+            if (firstNumber != null && firstNumber > 0 && db.documents().all().none { it.type == main }) {
+                db.sequences().save(SequenceEntity(main, firstNumber))
+            }
+        }
+        onDataChanged()
+    }
 
     /** פרמטרים לשנה, כולל עדכונים של המשתמש. */
     suspend fun params(year: Int): YearParams =

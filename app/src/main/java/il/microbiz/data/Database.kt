@@ -103,6 +103,13 @@ interface PaymentDao {
 }
 
 @Dao
+interface VatStatusDao {
+    @Query("SELECT * FROM vat_status ORDER BY fromDate") fun observeAll(): Flow<List<VatStatusEntity>>
+    @Query("SELECT * FROM vat_status ORDER BY fromDate") suspend fun all(): List<VatStatusEntity>
+    @Insert suspend fun insert(e: VatStatusEntity): Long
+}
+
+@Dao
 interface FilingDao {
     @Query("SELECT * FROM filing") fun observeAll(): Flow<List<FilingEntity>>
     @Upsert suspend fun save(f: FilingEntity)
@@ -110,8 +117,8 @@ interface FilingDao {
 }
 
 @Database(
-    entities = [BusinessEntity::class, SequenceEntity::class, ClientEntity::class, DocumentEntity::class, ExpenseEntity::class, FilingEntity::class, PaymentEntity::class, YearParamsEntity::class],
-    version = 4,
+    entities = [BusinessEntity::class, SequenceEntity::class, ClientEntity::class, DocumentEntity::class, ExpenseEntity::class, FilingEntity::class, PaymentEntity::class, YearParamsEntity::class, VatStatusEntity::class],
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -124,6 +131,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun filings(): FilingDao
     abstract fun payments(): PaymentDao
     abstract fun yearParams(): YearParamsDao
+    abstract fun vatStatus(): VatStatusDao
 
     companion object {
         const val NAME = "microbiz.db"
@@ -163,7 +171,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `year_params` (`year` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`year`))")
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        /** גרסה 5: היסטוריית מעמד במע״מ (מעבר מפטור למורשה באמצע שנה). */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `vat_status` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `fromDate` INTEGER NOT NULL, `status` TEXT NOT NULL)")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         private val triggers = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) = IMMUTABILITY_TRIGGERS.forEach(db::execSQL)

@@ -135,7 +135,7 @@ fun DocumentsScreen(s: Summary, nav: NavHostController) {
                 Text("מסמכים", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 OutlinedTextField(query, { query = it }, label = { Text("חיפוש לפי לקוח, מספר, סכום") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Choice(DocFilter.entries, filter, { it.label }) { filter = it }
-                val sum = list.filter { it.status == DocStatus.ISSUED && s.profile.countsAsTurnover(it.type) }
+                val sum = list.filter { s.counts(it) }
                     .sumOf { if (it.type == DocType.CREDIT_NOTE) -it.net else it.net }
                 Note("${list.size} מסמכים · מחזור לפני מע״מ: ${Money.format(sum, false)}")
             }

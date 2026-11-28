@@ -2,6 +2,10 @@ package il.microbiz.ui
 
 import il.microbiz.BackupStatus
 import il.microbiz.data.BusinessEntity
+import il.microbiz.data.VatStatusEntity
+import il.microbiz.domain.Profile
+import il.microbiz.domain.VatHistory
+import il.microbiz.domain.VatStatus
 import il.microbiz.data.PaymentEntity
 import il.microbiz.data.PaymentKind
 import il.microbiz.domain.BtlStatus
@@ -35,6 +39,7 @@ class Summary(
     val backup: BackupStatus = BackupStatus(null, null, null, false),
     val payments: List<PaymentEntity> = emptyList(),
     val paramOverrides: Map<Int, YearParams> = emptyMap(),
+    val vatChanges: List<VatStatusEntity> = emptyList(),
 ) {
     val profile = business.profile
     val year = today.year
@@ -45,13 +50,24 @@ class Summary(
     private val expenseLines = expenses.map { it.line() }
     private val opening = if (business.openingYear == year) business.openingTurnover else 0
 
-    val ytd = Turnover.yearToDate(lines, profile, today, opening)
+    /** המעמד במע״מ בכל תאריך (למעבר מפטור למורשה באמצע שנה). */
+    val vatHistory = VatHistory(vatChanges.map { it.fromDate to it.status }, business.vatStatus)
+    private val vatOn: (LocalDate) -> VatStatus = vatHistory::statusOn
+    /** האם מסמך נכנס למחזור, לפי המעמד בתאריך שבו הופק. */
+    fun counts(d: DocumentEntity): Boolean = d.status == DocStatus.ISSUED && Profile.countsAsTurnover(d.type, vatOn(d.date))
+    val switchedThisYear: LocalDate? = vatHistory.lastChange?.takeIf { it.year == year }
+
+    val ytd = Turnover.yearToDate(lines, profile, today, opening, vatOn)
     val forecast = Turnover.forecast(ytd, today)
     val capShare = Turnover.capShare(ytd, params.turnoverCap)
     val forecastShare = Turnover.capShare(forecast, params.turnoverCap)
     val capLeft = params.turnoverCap - ytd
-    val thisMonth = Turnover.sum(lines, profile, today.withDayOfMonth(1), today)
-    val monthly = Turnover.monthly(lines, profile, year).toMutableList().also { m ->
+    val thisMonth = Turnover.sum(lines, profile, today.withDayOfMonth(1), today, vatOn)
+    /** מחזור השנה בתקופה שבה העסק היה פטור (להצהרה השנתית למע״מ). */
+    val exemptTurnoverYtd: Long =
+        docs.filter { it.date.year == year && counts(it) && vatOn(it.date) == VatStatus.EXEMPT }.sumOf { it.net } +
+            (if (vatOn(today.withDayOfYear(1)) == VatStatus.EXEMPT) opening else 0)
+    val monthly = Turnover.monthly(lines, profile, year, vatOn).toMutableList().also { m ->
         // יתרת הפתיחה מהאשף לא שייכת לחודש מסוים, ולכן לא נכנסת לגרף.
         m.indices.filter { it > today.monthValue - 1 }.forEach { m[it] = 0 }
     }
@@ -138,7 +154,9 @@ class Summary(
         openInvoices.filter { ChronoUnit.DAYS.between(it.first.date, today) > 30 }.forEach { (inv, left) ->
             add(Task("חשבונית ${inv.displayNumber} לא שולמה", "${inv.clientName} · יתרה ${Money.format(left, false)} · ${ChronoUnit.DAYS.between(inv.date, today)} ימים", false))
         }
-        if (capShare >= 0.8 || forecastShare >= 1.0) {
+        if (!profile.isLicensed && capShare >= 1.0) {
+            add(Task("עברת את תקרת עוסק פטור", "צריך לפתוח תיק עוסק מורשה ברשות המסים. אחרי האישור, עדכן/י ב\"עוד › פרטי העסק\" את המעבר עם התאריך", true))
+        } else if (capShare >= 0.8 || forecastShare >= 1.0) {
             val what = if (profile.isLicensed) "תצא/י מהמסלול הזעיר" else "תצטרך/י לעבור לעוסק מורשה"
             add(Task("המחזור מתקרב לתקרה", "${(capShare * 100).toInt()}% מהתקרה. מעבר לתקרה $what", true))
         }

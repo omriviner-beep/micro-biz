@@ -88,7 +88,7 @@ object Reports {
     /** R3: כרטסת לקוח לשנה. */
     fun client(s: Summary, c: ClientEntity, year: Int = s.year): Report {
         val docs = s.docs.filter { it.clientId == c.id && it.date.year == year }.sortedBy { it.date }
-        val turnover = docs.filter { it.status == DocStatus.ISSUED && s.profile.countsAsTurnover(it.type) }.sumOf { signed(it, it.net) }
+        val turnover = docs.filter { s.counts(it) }.sumOf { signed(it, it.net) }
         return Report(
             "כרטסת לקוח: ${c.name}", "שנת $year", owner(s),
             listOfNotNull(
@@ -111,6 +111,11 @@ object Reports {
         blocks += KV("מע״מ", p.vat.label)
         blocks += KV("ביטוח לאומי", p.btl.label)
         blocks += KV("שכיר/ה במקביל", if (p.hasSalary) "כן" else "לא")
+        s.switchedThisYear?.let { d ->
+            blocks += KV("מעבר ל${p.vat.label}", d.he(), bold = true)
+            blocks += KV("מחזור בתקופת הפטור", m0(s.exemptTurnoverYtd))
+            blocks += KV("מחזור אחרי המעבר", m0(s.ytd - s.exemptTurnoverYtd))
+        }
 
         blocks += Heading("מחזור")
         blocks += Table(

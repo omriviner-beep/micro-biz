@@ -52,6 +52,13 @@ private val tabs = listOf(
     Tab("reports", "דוחות", "▤"), Tab("more", "עוד", "⋯"),
 )
 
+private data class Records(
+    val business: il.microbiz.data.BusinessEntity?,
+    val docs: List<il.microbiz.data.DocumentEntity>,
+    val expenses: List<il.microbiz.data.ExpenseEntity>,
+    val vat: List<il.microbiz.data.VatStatusEntity>,
+)
+
 /** null = עדיין טוען. Missing = לא בוצעה הקמה. */
 private sealed interface Boot {
     data object Loading : Boot
@@ -65,11 +72,12 @@ fun AppRoot(repo: Repository, backup: BackupController? = null, lock: AppLock? =
         // החישובים רצים ברקע, והעדכון למסך תמיד על ה-thread הראשי.
         withContext(Dispatchers.Main.immediate) {
             val backupFlow = backup?.status ?: flowOf(BackupStatus(null, null, null, false))
-            val records = combine(repo.business, repo.documents, repo.expenses) { b, d, e -> Triple(b, d, e) }
+            val records = combine(repo.business, repo.documents, repo.expenses, repo.vatHistory) { b, d, e, v -> Records(b, d, e, v) }
             val extras = combine(repo.filings, repo.payments, backupFlow) { f, p, bs -> Triple(f, p, bs) }
             val overrides = repo.yearParams.map { list -> list.associate { it.year to YearParamsJson.fromJson(it.json) } }
-            combine(records, extras, overrides) { (b, d, e), (f, p, bs), o ->
-                if (b == null) Boot.Missing else Boot.Ready(Summary(b, d, e, f, backup = bs, payments = p, paramOverrides = o))
+            combine(records, extras, overrides) { r, (f, p, bs), o ->
+                if (r.business == null) Boot.Missing
+                else Boot.Ready(Summary(r.business, r.docs, r.expenses, f, backup = bs, payments = p, paramOverrides = o, vatChanges = r.vat))
             }.flowOn(Dispatchers.Default).collect { value = it }
         }
     }
@@ -114,7 +122,7 @@ private fun Main(repo: Repository, summary: Summary, backup: BackupController?, 
             }
             composable("clients") { ClientsScreen(repo, summary, clients, nav) }
             composable("params") { ParamsScreen(repo, summary, nav) }
-            composable("business") { BusinessScreen(repo, summary.business, nav) }
+            composable("business") { BusinessScreen(repo, summary.business, nav, summary) }
         }
     }
 }

@@ -44,13 +44,16 @@ object Allocation {
 }
 
 object Turnover {
-    /** מחזור עסקאות לפני מע״מ בטווח תאריכים. חשבונית זיכוי מקטינה את המחזור. */
-    fun sum(docs: List<DocLine>, profile: Profile, from: LocalDate, to: LocalDate): Long =
-        docs.filter { !it.cancelled && profile.countsAsTurnover(it.type) && !it.date.isBefore(from) && !it.date.isAfter(to) }
+    /**
+     * מחזור עסקאות לפני מע״מ בטווח תאריכים. חשבונית זיכוי מקטינה את המחזור.
+     * [vatOn] נותן את המעמד במע״מ בכל תאריך (למקרה של מעבר באמצע שנה).
+     */
+    fun sum(docs: List<DocLine>, profile: Profile, from: LocalDate, to: LocalDate, vatOn: (LocalDate) -> VatStatus = { profile.vat }): Long =
+        docs.filter { !it.cancelled && Profile.countsAsTurnover(it.type, vatOn(it.date)) && !it.date.isBefore(from) && !it.date.isAfter(to) }
             .sumOf { if (it.type == DocType.CREDIT_NOTE) -it.net else it.net }
 
-    fun yearToDate(docs: List<DocLine>, profile: Profile, today: LocalDate, opening: Long = 0): Long =
-        opening + sum(docs, profile, today.withDayOfYear(1), today)
+    fun yearToDate(docs: List<DocLine>, profile: Profile, today: LocalDate, opening: Long = 0, vatOn: (LocalDate) -> VatStatus = { profile.vat }): Long =
+        opening + sum(docs, profile, today.withDayOfYear(1), today, vatOn)
 
     /** צפי שנתי לינארי לפי קצב ההכנסות עד היום. */
     fun forecast(ytd: Long, today: LocalDate): Long {
@@ -59,9 +62,9 @@ object Turnover {
         return BigDecimal(ytd).multiply(BigDecimal(days)).divide(BigDecimal(day), 0, RoundingMode.HALF_UP).toLong()
     }
 
-    fun monthly(docs: List<DocLine>, profile: Profile, year: Int): List<Long> = (1..12).map { m ->
+    fun monthly(docs: List<DocLine>, profile: Profile, year: Int, vatOn: (LocalDate) -> VatStatus = { profile.vat }): List<Long> = (1..12).map { m ->
         val start = LocalDate.of(year, m, 1)
-        sum(docs, profile, start, start.plusMonths(1).minusDays(1))
+        sum(docs, profile, start, start.plusMonths(1).minusDays(1), vatOn)
     }
 
     /** חלק מהתקרה, בין 0 ל-1 ומעלה. */

@@ -104,9 +104,18 @@ fun ReportsScreen(repo: Repository, s: Summary) {
         }
 
         // R5: הצהרת עוסק פטור
-        if (!s.profile.isLicensed) Section("נתונים להצהרת עוסק פטור") {
+        if (!s.profile.isLicensed && s.switchedThisYear == null) Section("נתונים להצהרת עוסק פטור") {
             KeyValue("מחזור עסקאות ${s.year} (צפי)", Money.format(s.forecast, false), bold = true)
             Note("מגישים עד 31 בינואר על השנה שעברה")
+        }
+        s.switchedThisYear?.let { d ->
+            Section("מעבר מעמד במע״מ השנה") {
+                KeyValue("תאריך המעבר", d.he())
+                KeyValue("מחזור בתקופת הפטור", Money.format(s.exemptTurnoverYtd, false))
+                KeyValue("מחזור אחרי המעבר", Money.format(s.ytd - s.exemptTurnoverYtd, false))
+                KeyValue("סה״כ מחזור השנה", Money.format(s.ytd, false), bold = true)
+                Note("תקרת המסלול הזעיר נבדקת על כל מחזור השנה, משני החלקים. איך לדווח למע״מ על תקופת הפטור כדאי לבדוק עם רואה חשבון.")
+            }
         }
 
         // R6: דיווח מקוצר
